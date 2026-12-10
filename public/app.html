@@ -71,6 +71,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--olive);font-weight:50
 .phside input[type=range]{width:100%;accent-color:var(--olive);padding:0;background:none}
 .dimrow{display:flex;align-items:center;gap:8px;font-size:12px;margin:4px 0}.dimrow span:first-child{width:70px;color:var(--mut)}.dimrow .bar{flex:1;height:8px;border-radius:6px;background:var(--cream2);overflow:hidden}.dimrow .bar b{display:block;height:100%;transition:width .25s}.dimrow span:last-child{width:28px;text-align:right;font-weight:600}
 .dropitem{display:flex;justify-content:space-between;gap:8px;padding:9px 12px;border-radius:16px;background:var(--cream2);margin:6px 0;cursor:pointer;font-size:13px}.dropitem.active{outline:2px solid var(--bad)}
+.tabs button{position:relative}.tabs button[data-tip]:hover::after,.tabs button[data-tip]:focus-visible::after{content:attr(data-tip);position:absolute;top:calc(100% + 8px);left:0;width:max-content;max-width:260px;white-space:normal;text-align:left;background:var(--ink);color:#fff;font:400 .8rem/1.4 Inter,sans-serif;padding:9px 12px;border-radius:14px;z-index:50;box-shadow:0 8px 24px rgba(0,0,0,.25);pointer-events:none}
 </style></head><body><main>
 <div class="top"><span><b>✺ Swipe Predictor</b> · for Magicroll</span><span id="status"></span></div>
 <h1>See where viewers swipe away, <em>before you render.</em></h1>
@@ -132,7 +133,8 @@ const cfg={displayModeBar:false,responsive:true};
 
 // ---- tabs
 const TABS=[['start','🧭 Start here'],['dash','📊 Dashboard'],['phone','📱 Phone view'],['fix','🛠 Fix it'],['ab','🅰️🅱️ A/B openings'],['series','📺 Series scan'],['yt','📚 Library builder'],['export','📦 Export'],['how','ℹ️ How it works']];
-$('#tabs').innerHTML=TABS.map(([k,l])=>`<button data-k="${k}">${l}</button>`).join('');
+const TIPS={start:'A 1-click demo and the three steps. Begin here.',dash:'Scores, attention heatmap, swipe risk, drop-offs and the reasons, for your script.',phone:'Watch the episode on a phone and scrub any second to see attention, drop-offs and scores live.',fix:'Rewrites the weak moments, re-scores them, and gives you the fixed script to copy or download.',ab:'Compare two openings (first 0-5 seconds) and see which hooks better.',series:'Scan several episodes at once and find the weakest one.',yt:'Find long hidden-identity dramas on YouTube (official API) to hand-log for the library.',export:'Download the report as JSON, Markdown or PDF.',how:'How the scoring works, who does what, and the rules we follow.'};
+$('#tabs').innerHTML=TABS.map(([k,l])=>`<button data-k="${k}" data-tip="${TIPS[k]}" aria-label="${l.replace(/^\S+\s/,'')}: ${TIPS[k]}">${l}</button>`).join('');
 function show(k){document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+k));
   if(k==='dash'&&R)draw(R);if(k==='phone'&&R)renderPhone(R)}
 $('#tabs').onclick=e=>e.target.dataset.k&&show(e.target.dataset.k);show('start');
