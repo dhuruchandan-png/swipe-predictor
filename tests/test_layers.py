@@ -323,3 +323,21 @@ def test_fast_demo_makes_no_ai_calls_for_the_extra_layers(monkeypatch):
     monkeypatch.setattr(layer_core.llm, "call_json", boom)
     res = pipeline.analyze(case("01_strong_english.txt"), LIB, {**SET, "layer_llm": "gemini", "layers": {"FAST_DEMO": True}})
     assert res["panel"]["mode"] == "rules" and all(s["ok"] for s in res["layers"].values())
+
+
+def test_gemini_rate_limit_is_retried_with_a_wait_not_by_cycling_schema_variants(monkeypatch):
+    calls = []
+
+    def fake_generate(client, contents, cfg):
+        calls.append(1)
+        if len(calls) < 3:
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+        return type("R", (), {"text": "{\"ok\": true}"})()
+    monkeypatch.setattr(llm, "_gemini_generate", fake_generate)
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    r = llm._gemini_retrying(None, "x", None)
+    assert r.text and len(calls) == 3
+    calls.clear()
+    monkeypatch.setattr(llm, "_gemini_generate", lambda *a: (_ for _ in ()).throw(RuntimeError("400 INVALID_ARGUMENT")))
+    with pytest.raises(RuntimeError):
+        llm._gemini_retrying(None, "x", None)

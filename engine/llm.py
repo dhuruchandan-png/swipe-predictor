@@ -187,6 +187,23 @@ def _gemini_generate(client, contents, gen_config):
             raise LLMError("No Gemini model available to this key (model list empty or unreadable)")
 
 
+def _transient(e: Exception) -> bool:
+    s = str(e)
+    return any(x in s for x in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE", "500 INTERNAL"))
+
+
+def _gemini_retrying(client, contents, gen_config, waits=(2.0, 6.0)):
+    """Rate limits (429) and overload (503) are about load, not the request: wait and retry the same call a couple of times."""
+    for w in (*waits, None):
+        try:
+            return _gemini_generate(client, contents, gen_config)
+        except Exception as e:  # noqa: BLE001
+            if w is None or not _transient(e):
+                raise
+            log.warning("Gemini busy (%s); retrying in %.0fs", str(e)[:60], w)
+            time.sleep(w)
+
+
 def _gemini_call(system: str, user: str, schema: dict, temperature: float = 0.0) -> dict:
     c = config()
     if not c["gemini_key"]:
@@ -207,10 +224,12 @@ def _gemini_call(system: str, user: str, schema: dict, temperature: float = 0.0)
             elif use_schema == "schema":
                 kwargs["response_schema"] = _strip_for_gemini(schema)
             prompt = user if use_schema else user + "\n\nReturn ONLY JSON matching:\n" + json.dumps(schema)
-            r = _gemini_generate(client, prompt, types.GenerateContentConfig(**kwargs))
+            r = _gemini_retrying(client, prompt, types.GenerateContentConfig(**kwargs))
             return _extract_json(r.text)
         except Exception as e:  # noqa: BLE001
             errors.append(str(e)[:200])
+            if _transient(e):          # still rate limited / overloaded after waiting: another schema variant will not help
+                break
     raise LLMError("Gemini: " + " | ".join(errors))
 
 

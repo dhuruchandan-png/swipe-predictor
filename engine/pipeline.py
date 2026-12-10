@@ -173,7 +173,8 @@ def propose_fixes(res: dict, settings: dict, lib: Library | None = None) -> list
     cfg = layer_cfg(settings.get("layers"))
     if lib is not None and cfg["REWRITE_CANDIDATES"] > 1:       # L8: 3 candidates, safety-checked and re-scored in context, best safe one wins
         try:
-            best = rewrite_best.best_of(res, targets, settings.get("rewriter"), settings["judges"], lib, cfg["REWRITE_CANDIDATES"])
+            cand_judges = ["rules"] if cfg["FAST_DEMO"] else settings["judges"]     # fast mode: rank candidates with the free rule judge; Gemini only writes them and scores the final before/after
+            best = rewrite_best.best_of(res, targets, settings.get("rewriter"), cand_judges, lib, cfg["REWRITE_CANDIDATES"])
             if best:
                 return best
             res.setdefault("meta", {})["rewrite_error"] = "no safe candidate could be scored; fell back to single rewrites"
