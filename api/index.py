@@ -9,7 +9,9 @@ sys.path.insert(0, str(ROOT))
 from engine import aggregate, events, extras, llm, pipeline, views  # noqa: E402
 
 SAMPLES = {"weak": ("🐢 Weak draft", "02_weak_english.txt"), "strong": ("💪 Strong draft", "01_strong_english.txt"),
-           "hinglish": ("🇮🇳 Hinglish", "03_hinglish.txt"), "hidden": ("🕶️ Hidden identity", "05_hidden_identity_revenge.txt")}
+           "hinglish": ("🇮🇳 Hinglish", "03_hinglish.txt"), "hidden": ("🕶️ Hidden identity", "05_hidden_identity_revenge.txt"),
+           "series": ("📺 3-episode series", "04_series_3_episodes.txt")}
+MAX_EPISODES = 5
 MAX_CHARS = 20000
 _LIB = None
 
@@ -66,7 +68,39 @@ def fix_view(f, beats):
                              for a in f.get("alternatives", [])]}
 
 
+def curve_view(r):
+    return {"seconds": r["agg"]["seconds"], "R": r["agg"]["R"], "A": r["agg"]["A"]}
+
+
+def handle_ab(body: dict) -> dict:
+    a, b, rest = [(body.get(k) or "").strip() for k in ("opening_a", "opening_b", "rest")]
+    if not a or not b:
+        raise ValueError("Paste both openings (A and B).")
+    if len(a) + len(b) + len(rest) > MAX_CHARS:
+        raise ValueError("Too much text. Keep the openings short (0-5 seconds) and paste one episode body.")
+    out = pipeline.ab_openings(a, b, rest, lib(), settings(True))
+    return {"ab": {"winner": out["winner"], "edges": out["edges"], "reason": out["reason"],
+                   **{k: {"hook": out[k]["hook"], "first5": out[k]["first5"], "r5": out[k]["r5"], "curve": curve_view(out[k]["result"])} for k in ("A", "B")}}}
+
+
+def handle_series(body: dict) -> dict:
+    text = (body.get("script") or "").strip()
+    if not text or len(text) > 3 * MAX_CHARS:
+        raise ValueError("Paste 2-5 episodes separated by lines like 'EPISODE 2'.")
+    eps = pipeline.split_episodes(text)
+    if len(eps) > MAX_EPISODES:
+        raise ValueError(f"{len(eps)} episodes found; this web version scans up to {MAX_EPISODES} at a time to stay within the time limit.")
+    paywall = body.get("paywall_after")
+    out = pipeline.batch_scan(text, lib(), settings(True), int(paywall) if paywall else None)
+    return {"series": {"rows": [{k: r[k] for k in ("n", "name", "retention", "completion", "hook", "cliffhanger", "unlock_p")} for r in out["rows"]],
+                       "weakest": out["weakest"]["n"] if out["weakest"] else None, "paywall_flag": out["paywall_flag"], "skipped": out["skipped"]}}
+
+
 def handle(body: dict) -> dict:
+    if body.get("action") == "ab":
+        return handle_ab(body)
+    if body.get("action") == "series":
+        return handle_series(body)
     script = (body.get("script") or "").strip()
     if not script:
         raise ValueError("Paste a script first.")
@@ -100,7 +134,8 @@ class handler(BaseHTTPRequestHandler):
         if "samples" in self.path:
             return self._send(200, {k: {"label": lbl, "text": (ROOT / "samples" / fn).read_text(encoding="utf-8")} for k, (lbl, fn) in SAMPLES.items()})
         prov = llm.available_providers()
-        self._send(200, {"ok": True, "gemini": bool(prov.get("gemini")), "database": events.enabled(), "library_demo": bool(lib().stats["demo"])})
+        self._send(200, {"ok": True, "gemini": bool(prov.get("gemini")), "database": events.enabled(), "library_demo": bool(lib().stats["demo"]),
+                         "library": {"videos": lib().stats["videos_total"], "patterns": len(lib().patterns)}})
 
     def do_POST(self):
         try:

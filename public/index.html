@@ -61,6 +61,17 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--acc)}
 <section class="pane" id="p-fix"><div id="fix"><div class="card mut">Predict first, then generate fixes here.</div></div></section>
 <section class="pane" id="p-export"><div id="exp"><div class="card mut">Predict first to unlock the downloads.</div></div></section>
 
+<section class="pane" id="p-ab">
+  <div class="card"><b>Test two openings (0–5 seconds)</b><div class="small mut">Same episode body, two different starts. Higher Hook Score wins.</div>
+    <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:12px"><div><div class="small mut">Opening A</div><textarea id="abA" style="min-height:110px" placeholder="VIKRAM: Good evening, everyone."></textarea></div>
+    <div><div class="small mut">Opening B</div><textarea id="abB" style="min-height:110px" placeholder="[Glass shatters.] MEERA: You dare touch my mother's ring?"></textarea></div></div>
+    <div class="small mut" style="margin-top:12px">Rest of the episode (optional, defaults to the script above)</div><textarea id="abRest" style="min-height:90px"></textarea>
+    <p><button class="pri" id="abGo">Compare openings</button> <button id="abEx">Fill an example</button></p></div><div id="abOut" style="margin-top:20px"></div></section>
+<section class="pane" id="p-series">
+  <div class="card"><b>Scan a series and name the weakest episode</b><div class="small mut">Separate episodes with a line like <code>EPISODE 2</code>. Up to 5 on the web version.</div>
+    <textarea id="serTxt" style="min-height:200px;margin-top:10px"></textarea>
+    <p><label class="small mut">Paywall after episode <input id="paywall" type="number" min="1" max="5" value="2" style="width:60px"></label> &nbsp; <button class="pri" id="serGo">Scan series</button> <button id="serEx">Load the 3-episode sample</button></p></div><div id="serOut" style="margin-top:20px"></div></section>
+<section class="pane" id="p-how"><div id="how"></div></section>
 <div class="disc">⚠️ <b>Attention scores are AI estimates, not real audience data for this script.</b></div>
 </main>
 <script>
@@ -72,7 +83,7 @@ const lay=(t,h=280)=>({title:{text:t,font:{size:14}},height:h,margin:{l:40,r:14,
 const cfg={displayModeBar:false,responsive:true};
 
 // ---- tabs
-const TABS=[['start','🧭 Start here'],['dash','📊 Dashboard'],['fix','🛠 Fix it'],['export','📦 Export']];
+const TABS=[['start','🧭 Start here'],['dash','📊 Dashboard'],['fix','🛠 Fix it'],['ab','🅰️🅱️ A/B openings'],['series','📺 Series scan'],['export','📦 Export'],['how','ℹ️ How it works']];
 $('#tabs').innerHTML=TABS.map(([k,l])=>`<button data-k="${k}">${l}</button>`).join('');
 function show(k){document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+k));
   if(k==='dash'&&R)draw(R)}
@@ -86,7 +97,7 @@ const fail=e=>{$('#err').innerHTML=`<div class="err">⚠️ ${esc(e.message)}</d
 $('#script').oninput=()=>{const n=($('#script').value.match(/\S+/g)||[]).length;$('#count').textContent=n?n+' words':''};
 
 fetch('/api/index?samples=1').then(r=>r.json()).then(s=>{SAMPLES=s;$('#samples').innerHTML=Object.entries(s).map(([k,v])=>`<button data-k="${k}">${esc(v.label)}</button>`).join('')});
-$('#samples').onclick=e=>{const k=e.target.dataset.k;if(k){$('#script').value=SAMPLES[k].text;$('#script').oninput()}};
+$('#samples').onclick=e=>{const k=e.target.dataset.k;if(k==='series'){$('#serTxt').value=SAMPLES.series.text;show('series')}else if(k){$('#script').value=SAMPLES[k].text;$('#script').oninput()}};
 fetch('/api/index?health=1').then(r=>r.json()).then(h=>{$('#status').innerHTML=`<span class="chip ${h.gemini?'ok':'bad'}">${h.gemini?'● Gemini':'○ Gemini off · rule judge only'}</span>`}).catch(()=>{});
 
 $('#go').onclick=async()=>{$('#err').innerHTML='';busy($('#go'),true,'Reading the script…');
@@ -164,4 +175,36 @@ $('#demo').onclick=async()=>{const b=$('#demo');busy(b,true,'Scoring, finding dr
       if(i===1)survival('d1c',r0,null);if(i===2){heat('d2c',r0);dropbars('d3c',r0)}if(i===3)survival('d4c',a,r0,'% still watching: before vs after')};
     $('#demoOut').innerHTML=`<div class="seg" id="dseg">${steps.map(s=>`<button>${s}</button>`).join('')}</div><div id="dbody"></div>`;
     $('#dseg').onclick=e=>{const k=[...$('#dseg').children].indexOf(e.target);if(k>=0)view(k)};view(0)}catch(e){fail(e)}finally{busy(b,false)}};
+
+// ---- A/B openings
+$('#abEx').onclick=()=>{$('#abA').value='VIKRAM: Good evening, everyone. Thank you for coming.';$('#abB').value="[A glass shatters.] MEERA: You dare touch my mother's ring?";$('#abRest').value=SAMPLES.weak.text.split('\n').slice(3,14).join('\n')};
+$('#abGo').onclick=async()=>{const b=$('#abGo');busy(b,true,'Scoring both openings…');$('#err').innerHTML='';
+  try{const j=await api({action:'ab',opening_a:$('#abA').value,opening_b:$('#abB').value,rest:$('#abRest').value||$('#script').value});const x=j.ab,w=x.winner;
+    $('#abOut').innerHTML=`<div class="card"><h2 style="margin-top:0">🏆 Opening ${w} wins</h2><div class="grid g3">${['A','B'].map(k=>`<div class="kpi"><div class="l">Opening ${k} · Hook</div><div class="v" style="color:${col(x[k].hook)}">${x[k].hook.toFixed(0)}</div><div class="l">attention first 5s: ${x[k].first5.toFixed(0)} · still watching at 5s: ${x[k].r5.toFixed(0)}%</div></div>`).join('')}
+      <div><div class="small mut">Why ${w} wins</div>${x.edges.map(e=>`<div class="small"><b>${esc(e.dimension)}</b>: ${e.winner.toFixed(0)} vs ${e.loser.toFixed(0)}</div>`).join('')}<div class="small mut" style="margin-top:6px">${esc(x.reason)}</div></div></div></div>
+      <div class="card" style="margin-top:20px"><div id="abc"></div></div>`;
+    Plotly.newPlot('abc',['A','B'].map(k=>({x:x[k].curve.seconds.slice(0,30),y:x[k].curve.A.slice(0,30),name:'Opening '+k,mode:'lines',line:{width:k===w?4:2,color:k===w?C.acc:C.bad}})),{...lay('Attention in the first 30 seconds',300),yaxis:{range:[0,100]},xaxis:{title:'seconds'}},cfg)}catch(e){fail(e)}finally{busy(b,false)}};
+
+// ---- series scan
+$('#serEx').onclick=()=>{$('#serTxt').value=SAMPLES.series.text};
+$('#serGo').onclick=async()=>{const b=$('#serGo');busy(b,true,'Scanning episodes…');$('#err').innerHTML='';
+  try{const j=await api({action:'series',script:$('#serTxt').value,paywall_after:$('#paywall').value});const s=j.series;
+    $('#serOut').innerHTML=`${s.weakest?`<div class="card"><span class="chip bad">Weakest: episode ${s.weakest}</span> ${s.paywall_flag?esc(s.paywall_flag):''}</div>`:''}
+     <div class="card" style="margin-top:20px"><div id="serc"></div></div>
+     <div class="card" style="margin-top:20px"><table><tr><th>Episode</th><th>Retention</th><th>Completion</th><th>Hook</th><th>Cliffhanger</th><th>Unlock p</th></tr>${s.rows.map(r=>`<tr${r.n===s.weakest?' style="background:#fdf2ee"':''}><td>${esc(r.name)}</td><td>${r.retention.toFixed(0)}</td><td>${r.completion.toFixed(0)}%</td><td>${r.hook.toFixed(0)}</td><td>${r.cliffhanger.toFixed(0)}</td><td>${(r.unlock_p*100).toFixed(0)}%</td></tr>`).join('')}</table>
+     ${s.skipped.map(x=>`<div class="small mut">Skipped: ${esc(x)}</div>`).join('')}</div>`;
+    Plotly.newPlot('serc',[{x:s.rows.map(r=>r.name),y:s.rows.map(r=>r.retention),type:'bar',marker:{color:s.rows.map(r=>r.n===s.weakest?C.bad:C.acc)},text:s.rows.map(r=>r.retention.toFixed(0)),textposition:'outside'},
+      {x:s.rows.map(r=>r.name),y:s.rows.map(r=>r.cliffhanger),type:'scatter',mode:'lines+markers',name:'Cliffhanger',line:{color:'#2a9d8f'}}],{...lay('Retention per episode (bars) and cliffhanger (line)',300),showlegend:false,yaxis:{range:[0,105]}},cfg)}catch(e){fail(e)}finally{busy(b,false)}};
+
+// ---- how it works
+fetch('/api/index?health=1').then(r=>r.json()).then(h=>{const demo=h.library_demo,lv=(n,t,sub,chip)=>`<div class="card" style="margin-bottom:14px"><b>${n} · ${t}</b> ${chip}<div class="small mut">${sub}</div></div>`;
+  $('#how').innerHTML=`<h2 style="margin-top:0">How the score is made</h2>
+  <div class="grid g3">${[['📝','1 · Parse','Splits the script into beats: dialogue, actions, pauses.'],['⏱','2 · Timeline','About 2.5 words a second for dialogue; actions and pauses add time.'],['📚','3 · Ground','Patterns from a library of real long-form drama videos.'],
+   ['🎯','4 · Score','Hook, Conflict, Curiosity, Emotion, Pace, Clarity, 0–100, each with a reason.'],['🔥','5 · Heatmap','Attention per second, drop-offs, Retention, Hook (first 3s), Cliffhanger (last 5s), unlock.'],['🛠','6 · Fix','Three rewrites per weak moment, safety-checked and re-scored in context.']].map(x=>`<div class="card step"><div class="e">${x[0]}</div><b>${x[1]}</b><div class="small mut">${x[2]}</div></div>`).join('')}</div>
+  <h2>Who does what</h2><div class="card"><b>AI reads and writes words.</b> <b>Code does the maths.</b><div class="small mut">Gemini judges each beat and drafts rewrites. Attention, hazard, retention, drop-offs and the unlock number are computed by fixed formulas in code, so the same script gives the same numbers. If Gemini is unavailable, a rule judge takes over.</div></div>
+  <h2>Level ladder</h2>${lv('Lv 1','Read','Reference library and an Attention Score for each moment, shown as a heatmap.',demo?`<span class="chip bad">${h.library.videos} DEMO videos · swap in 10+ real hand-logged videos</span>`:`<span class="chip ok">${h.library.videos} real videos</span>`)}
+  ${lv('Lv 2','Predict','Top drop-offs with timestamps, reasons and examples, plus Retention, Hook, Cliffhanger and an unlock prediction.','<span class="chip ok">built</span>')}
+  ${lv('Lv 3','Fix','Rewrites of weak moments, re-scoring, and a before-and-after comparison.','<span class="chip ok">built</span>')}
+  <h2>Stretch power-ups</h2><div class="card"><span class="chip ok">Indian regional languages</span><span class="chip ok">A/B openings</span><span class="chip ok">Series scan</span></div>
+  <h2>Rules we keep</h2><div class="card"><ul class="small" style="margin:0;padding-left:18px"><li>Scores are predictions, not facts. The tool says so on every screen.</li><li>Every score and drop-off comes with a reason a writer can read.</li><li>Only public data and official APIs. No commenter names or personal details are stored.</li><li>Scripts stay private: only anonymous scores are logged, never script text.</li><li>Rewrites are original and pass a safety check: no copied dialogue, no harmful content.</li></ul></div>`}).catch(()=>{});
 </script></body></html>
