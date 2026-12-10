@@ -341,3 +341,17 @@ def test_gemini_rate_limit_is_retried_with_a_wait_not_by_cycling_schema_variants
     monkeypatch.setattr(llm, "_gemini_generate", lambda *a: (_ for _ in ()).throw(RuntimeError("400 INVALID_ARGUMENT")))
     with pytest.raises(RuntimeError):
         llm._gemini_retrying(None, "x", None)
+
+
+def test_after_a_quota_error_gemini_is_paused_and_calls_fail_fast(monkeypatch):
+    monkeypatch.setattr(llm, "_blocked_until", 0.0)
+    monkeypatch.setattr(llm, "config", lambda: {"gemini_key": "test-key-not-real", "gemini_model": "m"})
+    monkeypatch.setattr(llm, "_gemini_generate", lambda *a: (_ for _ in ()).throw(RuntimeError("429 RESOURCE_EXHAUSTED You exceeded your current quota")))
+    with pytest.raises(llm.LLMError):
+        llm._gemini_call("s", "u", {})
+    n = []
+    monkeypatch.setattr(llm, "_gemini_generate", lambda *a: n.append(1))
+    with pytest.raises(llm.LLMError, match="paused"):
+        llm._gemini_call("s", "u", {})
+    assert not n                                                    # the second call never reached the API
+    monkeypatch.setattr(llm, "_blocked_until", 0.0)

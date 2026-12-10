@@ -137,6 +137,7 @@ function chips(r){let c='';if(r.meta.genre)c+=`<span class="chip acc" title="Gen
   if(r.verification)c+=`<span class="chip ${r.verification.low_confidence?'bad':'ok'}">Verified ✓ ${r.verification.passed}/${r.verification.checked} beats</span>`;
   if(r.agreement!=null)c+=`<span class="chip">Model agreement: ${r.agreement}%</span>`;
   c+=`<span class="chip">${esc(r.meta.language||'')} · ${r.beats.length} beats · ${ts(r.duration)}</span><span class="chip">judges: ${esc(r.judges.join(', '))}</span>`;
+  if(Object.keys(r.judge_errors||{}).length)c+=`<span class="chip bad" title="${esc(Object.values(r.judge_errors)[0].slice(0,200))}">Gemini unavailable (quota or overload): rule judge used</span>`;
   for(const [k,s] of Object.entries(r.layers))if(!s.ok)c+=`<span class="chip bad" title="${esc(s.error)}">${esc(k)} unavailable</span>`;
   return c}
 function survival(id,r,b,title='% still watching'){const t=[];

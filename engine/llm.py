@@ -187,6 +187,10 @@ def _gemini_generate(client, contents, gen_config):
             raise LLMError("No Gemini model available to this key (model list empty or unreadable)")
 
 
+_blocked_until = 0.0      # circuit breaker: after a quota/overload failure, skip Gemini for a while so every call falls back at once instead of waiting
+BLOCK_SECONDS = 60.0
+
+
 def _transient(e: Exception) -> bool:
     s = str(e)
     return any(x in s for x in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE", "500 INTERNAL"))
@@ -200,6 +204,8 @@ def _gemini_retrying(client, contents, gen_config, waits=(2.0, 6.0)):
         except Exception as e:  # noqa: BLE001
             if w is None or not _transient(e):
                 raise
+            if "quota" in str(e).lower() and "exceeded" in str(e).lower():     # a quota is not cleared by waiting seconds
+                raise
             log.warning("Gemini busy (%s); retrying in %.0fs", str(e)[:60], w)
             time.sleep(w)
 
@@ -208,6 +214,9 @@ def _gemini_call(system: str, user: str, schema: dict, temperature: float = 0.0)
     c = config()
     if not c["gemini_key"]:
         raise LLMError("No GEMINI_API_KEY set")
+    global _blocked_until
+    if time.time() < _blocked_until:
+        raise LLMError("Gemini is paused for a minute after hitting its quota; the rule judge is used meanwhile.")
     from google import genai
     from google.genai import types
 
@@ -229,6 +238,7 @@ def _gemini_call(system: str, user: str, schema: dict, temperature: float = 0.0)
         except Exception as e:  # noqa: BLE001
             errors.append(str(e)[:200])
             if _transient(e):          # still rate limited / overloaded after waiting: another schema variant will not help
+                _blocked_until = time.time() + BLOCK_SECONDS
                 break
     raise LLMError("Gemini: " + " | ".join(errors))
 
