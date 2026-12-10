@@ -91,3 +91,10 @@ def test_fast_demo_mode_runs_with_fewer_layers():
     no_errors(at)
     cfg = at.session_state["result"]["layer_cfg"]
     assert cfg["FAST_DEMO"] and cfg["USE_BEAT_CHECKER"] is False and cfg["JUDGE_RUNS"] == 1
+
+
+def test_demo_button_runs_the_whole_flow_and_steps_render():
+    at = click(fresh(), "Run the demo on a weak sample script")
+    no_errors(at)
+    d = at.session_state["demo"]
+    assert d["fixes"] and d["after"]["agg"]["headline"]["retention"] >= d["before"]["agg"]["headline"]["retention"]

@@ -129,6 +129,13 @@ with st.sidebar:
 
 t = THEMES[ss["theme"]]
 st.markdown(css(t), unsafe_allow_html=True)
+st.markdown("""<style>
+.block-container{max-width:1180px;padding-top:1.6rem}
+[data-testid="stVerticalBlock"]{gap:1.25rem}
+.stTabs [role="tablist"]{gap:.5rem;margin-bottom:1rem}
+.sp-card{padding:1.3rem 1.5rem!important;margin:.4rem 0 1rem 0}
+h4,h3{margin-top:1.4rem!important}
+</style>""", unsafe_allow_html=True)
 lib = get_library()
 
 # ----------------------------------------------------------------------------- hero
@@ -137,23 +144,18 @@ st.markdown(f"""
 <div class="sp-hero">
   <div class="sp-mosaic"><i></i><i></i><div class="tag">Write something,<br>see where they leave.</div></div>
   <div class="sp-sheet">
-    <h1>Find the second viewers swipe away, <em>before you render it.</em></h1>
-    <div class="tag">Paste a 1–2 minute micro-drama script → second-by-second attention heatmap, the top drop-offs with reasons backed by
-    real-video patterns, and rewrites that fix them. Built to sit inside Magicroll's script step, before render credits are spent.</div>
+    <h1>See where viewers swipe away, <em>before you render.</em></h1>
+    <div class="tag">Paste a micro-drama script. Get a heatmap, the top drop-offs, and fixes.</div>
     <div style="margin-top:12px">
-      <span class="sp-chip acc">Hook · Conflict · Curiosity · Emotion · Pace · Clarity</span>
-      <span class="sp-chip">Library: hidden identity &amp; revenge · {lib.stats['videos_total']} videos{' (demo)' if lib.stats['demo'] else ''} · {len(lib.patterns)} patterns</span>
-      <span class="sp-chip">AI reads · code does the maths</span>
+      <span class="sp-chip acc">Step 1 · Paste</span><span class="sp-chip acc">Step 2 · Predict</span><span class="sp-chip acc">Step 3 · Fix</span>
     </div>
   </div>
 </div>
-<div class="sp-disclaimer">⚠️ <span><b>{DISCLAIMER}</b> Scores are predictions, not facts. Most Replayed measures rewatching on long-form video,
-not swiping, so library peaks mean "high interest" and dips mean "relatively low interest".</span></div>
+<div class="sp-disclaimer">⚠️ <span><b>{DISCLAIMER}</b></span></div>
 """, unsafe_allow_html=True)
 if lib.stats["demo"]:
-    st.markdown('<div class="sp-demo">🧪 <b>Demo reference library loaded</b> (synthetic rows, IDs start with DEMO-). '
-                'Replace <code>data/library_observations.csv</code> with your hand-logged sheet before judging, '
-                'or upload it in the Library tab.</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sp-demo">🧪 <b>Demo reference library</b> (synthetic rows). Swap in the real hand-logged sheet before judging.</div>',
+                unsafe_allow_html=True)
 
 
 # ----------------------------------------------------------------------------- run helpers
@@ -292,16 +294,85 @@ if res:
     kpi_cards(res, ss["before"] if ss["level3"] else None)
     layer_strip(res)
 
-_all_tabs = st.tabs(["🎬 Playback & Heatmap", "📉 Drop-offs", "🔬 Deep dive", "🛠 Fix Lab", "🅰️🅱️ A/B Openings", "📺 Series Scan",
-                "🎛 What-if Tuner", "✍️ Beat Editor", "💬 Script Doctor", "📚 Library", "🧪 Backtest",
-                "💰 Credit Saver", "📦 Export", "✅ Test Lab", "ℹ️ How it works"], key="main_tabs", on_change="rerun")
-deep_tab = _all_tabs[2]
-tabs = _all_tabs[:2] + _all_tabs[3:]          # keeps the existing tabs[n] numbering
+top = st.tabs(["🧭 Start here", "📊 Dashboard", "🛠 Fix it", "🧰 More tools"], key="main_tabs", on_change="rerun")
+guide_tab = top[0]
+with top[1]:
+    dash = st.tabs(["Overview", "🎬 Playback", "📉 Drop-offs", "🔬 Deep dive"])
+with top[3]:
+    more = st.tabs(["🅰️🅱️ A/B Openings", "📺 Series Scan", "🎛 What-if Tuner", "✍️ Beat Editor", "💬 Script Doctor", "📚 Library", "🧪 Backtest",
+                    "💰 Credit Saver", "📦 Export", "✅ Test Lab", "ℹ️ How it works"])
+overview_tab, deep_tab = dash[0], dash[3]
+tabs = [dash[1], dash[2], top[2]] + list(more)      # keeps the existing tabs[n] numbering
 
 
 def need_result():
     st.info("Paste a script (or click a sample) and press **Predict swipes** first.", icon="👆")
 
+
+# ============================================================================ start here: guide + demo
+with guide_tab:
+    g = st.columns(3)
+    for col, (ico, ttl, sub) in zip(g, [("📝", "1 · Paste", "A script, or pick a sample on the right."), ("🔮", "2 · Predict", "Press the big button. Takes seconds."),
+                                         ("🛠", "3 · Fix", "Accept the rewrites. Watch the curve climb.")]):
+        col.markdown(f"<div class='sp-card' style='text-align:center'><div style='font-size:2rem'>{ico}</div><b>{ttl}</b><br><small>{sub}</small></div>",
+                     unsafe_allow_html=True)
+    st.markdown("#### ▶ Demo: the whole flow in one click")
+    if st.button("Run the demo on a weak sample script", type="primary", key="demo_run"):
+        with st.spinner("Scoring, finding drop-offs, writing fixes, re-scoring…"):
+            dset = {**settings, "layers": {"FAST_DEMO": True}}
+            before = pipeline.analyze(read_sample("02_weak_english.txt"), lib, dset)
+            fixes = pipeline.propose_fixes(before, dset, lib)
+            ok = [f for f in fixes if f.get("safety", {}).get("ok", True)]
+            ss["demo"] = {"before": before, "fixes": ok, "after": pipeline.apply_fixes(before, ok, lib, dset) if ok else before}
+    demo = ss.get("demo")
+    if demo:
+        step = st.segmented_control("Demo step", ["1 · Script", "2 · Prediction", "3 · Drop-offs", "4 · Fix"], default="1 · Script", key="demo_step",
+                                    label_visibility="collapsed") or "1 · Script"
+        b4, af = demo["before"], demo["after"]
+        if step.startswith("1"):
+            st.caption("This is the input: a slow, talky opening.")
+            st.code("\n".join(b4["meta"]["script"].splitlines()[:10]), language=None)
+        elif step.startswith("2"):
+            kpi_cards(b4)
+            st.plotly_chart(charts.survival(b4, t), width="stretch", key="demo_surv")
+        elif step.startswith("3"):
+            d1, d2 = st.columns(2)
+            d1.plotly_chart(charts.heat_strip(b4, t, height=120, title="Attention heatmap"), width="stretch", key="demo_heat")
+            if b4["agg"]["dropoffs"]:
+                d2.plotly_chart(charts.dropoff_bars(b4, t), width="stretch", key="demo_drop")
+                top1 = b4["agg"]["dropoffs"][0]
+                st.markdown(f"**Biggest drop-off {top1['label']}:** “{html.escape(top1['worst_text'][:90])}”")
+            else:
+                d2.success("No drop-offs.")
+        else:
+            m = st.columns(3)
+            m[0].metric("Retention", f"{af['agg']['headline']['retention']:.0f}", f"{af['agg']['headline']['retention'] - b4['agg']['headline']['retention']:+.0f}")
+            m[1].metric("Hook", f"{af['agg']['headline']['hook']:.0f}", f"{af['agg']['headline']['hook'] - b4['agg']['headline']['hook']:+.0f}")
+            m[2].metric("Fixes applied", len(demo["fixes"]))
+            st.plotly_chart(charts.survival(af, t, compare=b4, title="% still watching: before vs after"), width="stretch", key="demo_cmp")
+        st.caption("Now try your own: paste a script above and press Predict swipes.")
+    else:
+        st.info("Press the button to see a full example from start to finish.", icon="▶")
+
+# ============================================================================ dashboard overview
+with overview_tab:
+    if not res:
+        need_result()
+    else:
+        o1, o2 = st.columns([1.6, 1])
+        o1.plotly_chart(charts.survival(res, t, height=300), width="stretch", key="ov_surv")
+        ag = res.get("agreement") or {}
+        o2.plotly_chart(charts.donut(ag["percent"], "Model agreement", t) if ag.get("percent") is not None
+                        else charts.donut(res["agg"]["headline"]["completion"], "Predicted completion", t), width="stretch", key="ov_donut")
+        o3, o4 = st.columns(2)
+        o3.plotly_chart(charts.dim_bars(res, t), width="stretch", key="ov_dims")
+        if res["agg"]["dropoffs"]:
+            o4.plotly_chart(charts.dropoff_bars(res, t), width="stretch", key="ov_drops")
+        else:
+            o4.success("No drop-offs. 🎉")
+        st.markdown("#### Top fixes")
+        for i, line in enumerate(views.writer_summary(res), 1):
+            st.markdown(f"**{i}.** {html.escape(line)}")
 
 # ============================================================================ 1. playback
 with tabs[0]:

@@ -268,3 +268,36 @@ def question_timeline(qs, duration, t, height=None):
     fig.update_xaxes(range=[0, duration], title="seconds")
     fig.update_yaxes(autorange="reversed")
     return fig
+
+
+# --------------------------------------------------------------------------- dashboard widgets
+def dim_bars(res, t, height=260):
+    """Average of each dimension over the episode: where the script is strong or weak at a glance."""
+    from engine.aggregate import DIM_LABEL, DIMS
+    adj = res["agg"]["adjusted"]
+    vals = [sum(adj[b["id"]][d] for b in res["beats"]) / len(res["beats"]) for d in DIMS]
+    cols = [t["high"] if v >= 65 else t["accent2"] if v >= 45 else t["low"] for v in vals]
+    fig = go.Figure(go.Bar(x=vals, y=[DIM_LABEL[d] for d in DIMS], orientation="h", marker=dict(color=cols), text=[f"{v:.0f}" for v in vals],
+                           textposition="outside", hovertemplate="%{y}: %{x:.0f}<extra></extra>"))
+    _layout(fig, t, height, "Strengths and weak spots (average)", showlegend=False)
+    fig.update_xaxes(range=[0, 105], showgrid=False, visible=False)
+    fig.update_yaxes(autorange="reversed")
+    return fig
+
+
+def dropoff_bars(res, t, height=260):
+    ds = res["agg"]["dropoffs"]
+    fig = go.Figure(go.Bar(x=[d["label"] for d in ds], y=[d["viewers_lost"] for d in ds], marker=dict(color=t["low"]),
+                           text=[f"−{d['viewers_lost']:.0f}" for d in ds], textposition="outside",
+                           hovertemplate="%{x}: %{y:.1f} pts of audience lost<extra></extra>"))
+    _layout(fig, t, height, "Audience lost per drop-off (pts)", showlegend=False)
+    fig.update_yaxes(visible=False)
+    return fig
+
+
+def donut(pct, label, t, height=220):
+    col = t["high"] if pct >= 70 else t["accent2"] if pct >= 45 else t["low"]
+    fig = go.Figure(go.Pie(values=[pct, 100 - pct], hole=0.72, sort=False, marker=dict(colors=[col, t["panel2"]]), textinfo="none", hoverinfo="skip"))
+    _layout(fig, t, height, label, showlegend=False)
+    fig.add_annotation(text=f"<b>{pct:.0f}%</b>", showarrow=False, font=dict(size=26, color=t["text"]))
+    return fig
