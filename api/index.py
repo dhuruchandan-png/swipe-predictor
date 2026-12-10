@@ -6,7 +6,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
 from engine import aggregate, events, extras, llm, pipeline, views  # noqa: E402
+import yt_api, youtube_comments, youtube_discover  # noqa: E402,E401  (official YouTube Data API v3 only; see tools/yt_api.py)
 
 SAMPLES = {"weak": ("🐢 Weak draft", "02_weak_english.txt"), "strong": ("💪 Strong draft", "01_strong_english.txt"),
            "hinglish": ("🇮🇳 Hinglish", "03_hinglish.txt"), "hidden": ("🕶️ Hidden identity", "05_hidden_identity_revenge.txt"),
@@ -96,7 +98,44 @@ def handle_series(body: dict) -> dict:
                        "weakest": out["weakest"]["n"] if out["weakest"] else None, "paywall_flag": out["paywall_flag"], "skipped": out["skipped"]}}
 
 
+REGION = {"English": ("en", "US"), "Hindi": ("hi", "IN"), "Tamil": ("ta", "IN"), "Telugu": ("te", "IN")}
+VIDEO_ID = __import__("re").compile(r"^[\w-]{11}$")
+
+
+def handle_yt(body: dict) -> dict:
+    """Library builder. Official endpoints only; nothing is stored; commenter names and comment text are never returned."""
+    try:
+        key = yt_api.api_key()
+    except yt_api.YouTubeError:
+        raise ValueError("YouTube is not connected: add YOUTUBE_API_KEY in the Vercel project's Environment Variables, then redeploy.") from None
+    try:
+        if body["action"] == "yt_find":
+            lang = body.get("lang") if body.get("lang") in REGION else "English"
+            custom = (body.get("query") or "").strip()[:120]
+            if custom:
+                qs = [{"q": custom, "lang": lang, "relevanceLanguage": REGION[lang][0], "regionCode": REGION[lang][1]}]
+            else:
+                qs = [q for q in youtube_discover.load_queries() if q["lang"] == lang][:2]    # search.list has a small daily allowance: at most 2 per click
+            rows, stats = youtube_discover.discover(qs, key, min_minutes=20, max_results=15)
+            return {"yt": {"videos": [{k: r[k] for k in ("video_id", "url", "title", "channel_title", "duration", "query_lang", "published_at")} for r in rows],
+                           "stats": stats, "queries": [q["q"] for q in qs]}}
+        vid = (body.get("video_id") or "").strip()
+        if not VIDEO_ID.match(vid):
+            raise ValueError("That does not look like a YouTube video id (11 characters).")
+        rows = youtube_comments.pull(vid, key, max_comments=300)
+        counts = __import__("collections").Counter(t for r in rows for t in set(r["timestamps_found"].split()))
+        info = youtube_comments.video_info(vid, key)
+        return {"yt": {"video_id": vid, "title": info["title"], "comments_with_timestamps": len(rows),
+                       "timestamps": [{"ts": t, "mentions": n} for t, n in counts.most_common(15)]}}
+    except yt_api.YouTubeError as e:
+        raise ValueError(f"YouTube said: {e}") from None
+    except SystemExit as e:                                  # tools/youtube_comments.video_info exits when a video is private or missing
+        raise ValueError(str(e)) from None
+
+
 def handle(body: dict) -> dict:
+    if str(body.get("action", "")).startswith("yt_"):
+        return handle_yt(body)
     if body.get("action") == "ab":
         return handle_ab(body)
     if body.get("action") == "series":
@@ -134,7 +173,11 @@ class handler(BaseHTTPRequestHandler):
         if "samples" in self.path:
             return self._send(200, {k: {"label": lbl, "text": (ROOT / "samples" / fn).read_text(encoding="utf-8")} for k, (lbl, fn) in SAMPLES.items()})
         prov = llm.available_providers()
-        self._send(200, {"ok": True, "gemini": bool(prov.get("gemini")), "database": events.enabled(), "library_demo": bool(lib().stats["demo"]),
+        try:
+            yt = bool(yt_api.api_key())
+        except yt_api.YouTubeError:
+            yt = False
+        self._send(200, {"ok": True, "youtube": yt, "gemini": bool(prov.get("gemini")), "database": events.enabled(), "library_demo": bool(lib().stats["demo"]),
                          "library": {"videos": lib().stats["videos_total"], "patterns": len(lib().patterns)}})
 
     def do_POST(self):

@@ -4,7 +4,6 @@ docs
 cases
 ui
 app.py
-tools
 .streamlit
 __pycache__
 data/youtube_candidates

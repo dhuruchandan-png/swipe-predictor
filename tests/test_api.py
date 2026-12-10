@@ -42,3 +42,36 @@ def test_bad_input_is_rejected_with_a_plain_message():
             api.handle(body)
     with pytest.raises(ValueError, match="up to 5"):
         api.handle({"action": "series", "script": "\n".join(f"EPISODE {i}\nA: hi there friend\nB: hello" for i in range(1, 8))})
+
+
+def test_youtube_actions_use_only_official_calls_and_never_return_commenters(monkeypatch):
+    calls = []
+
+    def fake_get(endpoint, params, key, retries=2):
+        calls.append((endpoint, params.get("part")))
+        assert "statistics" not in str(params.get("part"))
+        if endpoint == "search":
+            return {"items": [{"id": {"videoId": "AAAAAAAAAAA"}}]}
+        if endpoint == "videos":
+            return {"items": [{"id": "AAAAAAAAAAA", "snippet": {"title": "Full drama", "channelTitle": "Chan", "channelId": "c", "publishedAt": "2026-01-01T00:00:00Z"},
+                               "contentDetails": {"duration": "PT45M"}}]}
+        return {"items": [{"snippet": {"topLevelComment": {"snippet": {"textOriginal": "best part at 12:34 and 12:34", "publishedAt": "x",
+                                                                       "authorDisplayName": "SECRET NAME"}}}}]}
+    monkeypatch.setattr(api.yt_api, "get", fake_get)
+    monkeypatch.setattr(api.yt_api, "api_key", lambda: "test-key-not-real")
+    found = api.handle({"action": "yt_find", "lang": "Hindi"})["yt"]
+    assert found["videos"][0]["video_id"] == "AAAAAAAAAAA" and len(found["queries"]) <= 2
+    com = api.handle({"action": "yt_comments", "video_id": "AAAAAAAAAAA"})["yt"]
+    assert com["timestamps"] == [{"ts": "12:34", "mentions": 1}] and "SECRET NAME" not in json.dumps(com)
+    assert {c[0] for c in calls} <= {"search", "videos", "commentThreads"}
+
+
+def test_youtube_without_a_key_or_with_a_bad_id_gives_a_plain_message(monkeypatch):
+    def nokey():
+        raise api.yt_api.YouTubeError("missingKey")
+    monkeypatch.setattr(api.yt_api, "api_key", nokey)
+    with pytest.raises(ValueError, match="YOUTUBE_API_KEY"):
+        api.handle({"action": "yt_find"})
+    monkeypatch.setattr(api.yt_api, "api_key", lambda: "test-key-not-real")
+    with pytest.raises(ValueError, match="11 characters"):
+        api.handle({"action": "yt_comments", "video_id": "bad"})
