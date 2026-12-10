@@ -170,3 +170,29 @@ def test_retired_gemini_model_falls_back_to_the_alias(monkeypatch):
     import pytest
     with pytest.raises(RuntimeError, match="403"):
         llm._gemini_generate(Boom(), "hi", None)
+
+
+def test_gemini_discovers_a_working_model_when_configured_and_alias_are_dead(monkeypatch):
+    from engine import llm
+    monkeypatch.setattr(llm, "_dead_gemini_models", set())
+    tried = []
+
+    class M:
+        def __init__(self, name):
+            self.name, self.supported_actions = name, ["generateContent"]
+
+    class Models:
+        def list(self):
+            return [M("models/gemini-2.5-pro"), M("models/gemini-3-flash"), M("models/gemini-3-flash-image")]
+
+        def generate_content(self, model, contents, config):
+            tried.append(model)
+            if model == "gemini-3-flash":
+                return "ok"
+            raise RuntimeError("404 NOT_FOUND")
+
+    class Client:
+        models = Models()
+
+    assert llm._gemini_generate(Client(), "hi", None) == "ok"
+    assert tried[-1] == "gemini-3-flash" and "gemini-3-flash-image" not in tried

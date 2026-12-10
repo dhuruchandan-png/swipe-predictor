@@ -152,20 +152,39 @@ GEMINI_FALLBACK = "gemini-flash-latest"
 _dead_gemini_models: set[str] = set()
 
 
+def _discover_gemini_models(client) -> list[str]:
+    """Models this key can actually call (generateContent), Flash first, so a retired or unavailable ID never needs a secrets edit."""
+    try:
+        names = [m.name.removeprefix("models/") for m in client.models.list() if "generateContent" in (m.supported_actions or [])]
+    except Exception as e:  # noqa: BLE001
+        log.warning("Gemini model discovery failed: %s", str(e)[:120])
+        return []
+    names = [n for n in names if n.startswith("gemini") and not any(x in n for x in ("image", "tts", "embed", "live", "audio", "robotics", "computer"))]
+    return sorted(names, key=lambda n: ("flash" not in n, "lite" in n, "preview" in n or "exp" in n, n))
+
+
 def _gemini_generate(client, contents, gen_config):
-    """Call the configured Gemini model; if Google says it no longer exists (404 NOT_FOUND), remember that and retry
-    once with the always-current alias, so a retired model ID in the secrets cannot take the AI judge down."""
-    for model in dict.fromkeys([config()["gemini_model"], GEMINI_FALLBACK]):
-        if model in _dead_gemini_models:
-            continue
-        try:
-            return client.models.generate_content(model=model, contents=contents, config=gen_config)
-        except Exception as e:  # noqa: BLE001
-            if "NOT_FOUND" not in str(e) and "404" not in str(e):
-                raise
-            _dead_gemini_models.add(model)
-            log.warning("Gemini model %s unavailable (%s); trying the next one", model, str(e)[:120])
-    raise LLMError("No Gemini model available: the configured model and gemini-flash-latest were both rejected")
+    """Try the configured model, then the alias, then whatever the key can list. Only a 404 NOT_FOUND moves on to the next;
+    dead models are remembered for the session. Other errors (bad key, quota) surface immediately."""
+    tried = list(dict.fromkeys([config()["gemini_model"], GEMINI_FALLBACK]))
+    discovered = False
+    while True:
+        for model in tried:
+            if model in _dead_gemini_models:
+                continue
+            try:
+                return client.models.generate_content(model=model, contents=contents, config=gen_config)
+            except Exception as e:  # noqa: BLE001
+                if "NOT_FOUND" not in str(e) and "404" not in str(e):
+                    raise
+                _dead_gemini_models.add(model)
+                log.warning("Gemini model %s unavailable (%s); trying the next one", model, str(e)[:120])
+        if discovered:
+            raise LLMError("No Gemini model available to this key. Tried: " + ", ".join(tried))
+        discovered = True
+        tried = [m for m in _discover_gemini_models(client) if m not in _dead_gemini_models][:4]
+        if not tried:
+            raise LLMError("No Gemini model available to this key (model list empty or unreadable)")
 
 
 def _gemini_call(system: str, user: str, schema: dict) -> dict:
