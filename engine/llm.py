@@ -50,7 +50,7 @@ def config() -> dict:
         "claude_model": _secret("CLAUDE_MODEL", "claude-sonnet-5-5"),
         "claude_fast_model": _secret("CLAUDE_FAST_MODEL", "claude-haiku-5-5"),
         "gemini_key": _secret("GEMINI_API_KEY") or _secret("GOOGLE_API_KEY"),
-        "gemini_model": _secret("GEMINI_MODEL", "gemini-2.5-flash"),
+        "gemini_model": _secret("GEMINI_MODEL", "gemini-flash-latest"),
     }
 
 
