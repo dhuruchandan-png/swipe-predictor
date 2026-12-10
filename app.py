@@ -1,7 +1,7 @@
 """Swipe Predictor — find the exact second viewers will swipe away, before the episode is made.
 
 Run:  streamlit run app.py
-Works with no API key (offline rule judge); add ANTHROPIC_API_KEY / GEMINI_API_KEY for the AI judges.
+Works with no API key (offline rule judge); GEMINI_API_KEY (server secret) enables the AI judge.
 """
 from __future__ import annotations
 
@@ -40,7 +40,6 @@ for k, v in {"theme": "Notis", "result": None, "before": None, "fixes": None, "c
              "series": None, "bt": None, "tuned": None, "overrides": {}, "level3": False}.items():
     if k not in ss:
         ss[k] = v
-llm.set_session_keys(ss["keys"])
 
 
 def read_sample(name: str) -> str:
@@ -78,24 +77,14 @@ with st.sidebar:
     st.caption("Pre-render swipe check for micro-drama scripts · built for Magicroll AI's script-to-video flow")
     ss["theme"] = st.segmented_control("Theme", ["Notis", "Grid", "Night", "Paper"], default=ss["theme"], key="theme_ctl") or ss["theme"]
     prov = llm.available_providers()
-    chips = "".join(f'<span class="sp-chip {"on" if prov[p] else "off"}">{"●" if prov[p] else "○"} {lbl}</span>'
-                    for p, lbl in (("claude", "Claude"), ("gemini", "Gemini")))
-    st.markdown(chips + ('<span class="sp-chip acc">● Rule judge</span>'), unsafe_allow_html=True)
-    if not (prov["claude"] or prov["gemini"]):
-        st.info("Offline mode: the rule judge scores everything. Add a key below for the AI judges.", icon="🔌")
-
-    with st.expander("🔑 API keys (this session only)", expanded=not (prov["claude"] or prov["gemini"])):
-        k1 = st.text_input("ANTHROPIC_API_KEY", type="password", value=ss["keys"].get("ANTHROPIC_API_KEY", ""))
-        k2 = st.text_input("GEMINI_API_KEY", type="password", value=ss["keys"].get("GEMINI_API_KEY", ""))
-        if st.button("Use these keys", width="stretch"):
-            ss["keys"] = {"ANTHROPIC_API_KEY": k1.strip(), "GEMINI_API_KEY": k2.strip()}
-            llm.set_session_keys(ss["keys"])
-            ss["cache"] = {}
-            st.rerun()
-        st.caption("Kept in memory for this browser tab only. Never written to disk. Prefer Streamlit secrets for the deployed app.")
+    gem = prov["gemini"]
+    st.markdown(f'<span class="sp-chip {"on" if gem else "off"}">{"●" if gem else "○"} Gemini</span><span class="sp-chip acc">● Rule judge</span>',
+                unsafe_allow_html=True)
+    if not gem:
+        st.info("Gemini is not configured on this server, so the rule judge scores everything.", icon="🔌")
 
     defaults = pipeline.settings_default()
-    judge_opts = [j for j in ("claude", "gemini", "claude_fast") if prov.get(j)] + ["rules"]
+    judge_opts = (["gemini"] if prov.get("gemini") else []) + ["rules"]
     judges = st.multiselect("Judges (ensemble → confidence band)", judge_opts, default=defaults["judges"],
                             help="Median of the judges is the score; their min–max is the shaded band.")
     timing_mode = st.radio("Timing", ["syllable", "brief"], horizontal=True,

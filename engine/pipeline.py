@@ -23,13 +23,11 @@ LIGHT = {"USE_BEAT_CHECKER": False, "USE_GENRE": False, "USE_VIEWER_PANEL": Fals
 
 def settings_default() -> dict:
     prov = available_providers()
-    judges = [j for j in ("claude", "gemini", "claude_fast") if prov.get(j)][:3]
-    if len(judges) < 3:
-        judges.append("rules")
+    judges = (["gemini"] if prov.get("gemini") else []) + ["rules"]       # Gemini is the only AI provider offered
     return {
-        "parser": "claude" if prov["claude"] else ("gemini" if prov["gemini"] else None),
+        "parser": "gemini" if prov["gemini"] else None,
         "judges": judges,
-        "rewriter": "claude" if prov["claude"] else ("gemini" if prov["gemini"] else None),
+        "rewriter": "gemini" if prov["gemini"] else None,
         "timing_mode": "syllable",
         "params": dict(aggregate.DEFAULT_PARAMS),
         "layers": {},                      # overrides for engine.layer_cfg.LAYER_DEFAULTS (UI toggles)
