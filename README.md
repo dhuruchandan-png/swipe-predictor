@@ -18,7 +18,7 @@ Works with **no API key** (offline rule judge). For the AI judges, copy `.stream
 ## What's inside
 - **Pipeline:** ① parse beats (LLM) → ② timing (4 syllables/s, Indic-aware; or the brief's 2.5 words/s) → ③ pattern library with live "x of N" evidence →
   ④ judges (Claude / Gemini / rule judge; pattern caps enforced in code) → ⑤ attention A(t) → hazard → "% still watching" → ⑥ rewrites + safety pass + re-score.
-- **14 tabs:** Playback & Heatmap (9:16 phone simulator, clickable strip, beat inspector) · Drop-offs · Fix Lab · A/B Openings · Series Scan ·
+- **14 tabs, 4 themes (Notis default, Grid, Night, Paper):** Playback & Heatmap (9:16 phone simulator, clickable strip, beat inspector) · Drop-offs · Fix Lab · A/B Openings · Series Scan ·
   What-if Tuner · Beat Editor · Script Doctor chat · Library · Backtest · Credit Saver · Export · Test Lab · How it works.
 - **Docs:** `docs/01_Analysis_Nine_Checks_Five_Decisions_Component_Map.md` (why and what) and `docs/02_CLAUDE_CODE_PROMPT.md` (paste into Claude Code).
 

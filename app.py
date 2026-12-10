@@ -35,7 +35,7 @@ st.set_page_config(page_title="Swipe Predictor · for Magicroll", page_icon="�
 
 # ----------------------------------------------------------------------------- state
 ss = st.session_state
-for k, v in {"theme": "Night", "result": None, "before": None, "fixes": None, "cache": {}, "chat": [],
+for k, v in {"theme": "Notis", "result": None, "before": None, "fixes": None, "cache": {}, "chat": [],
              "keys": {}, "lib_df": None, "sel_sec": None, "script": "", "auto_run": False, "ab": None,
              "series": None, "bt": None, "tuned": None, "overrides": {}, "level3": False}.items():
     if k not in ss:
@@ -76,7 +76,7 @@ def get_library() -> pipeline.Library:
 with st.sidebar:
     st.markdown("### 🎬 Swipe Predictor")
     st.caption("Pre-render swipe check for micro-drama scripts · built for Magicroll AI's script-to-video flow")
-    ss["theme"] = st.segmented_control("Theme", ["Night", "Paper"], default=ss["theme"], key="theme_ctl") or ss["theme"]
+    ss["theme"] = st.segmented_control("Theme", ["Notis", "Grid", "Night", "Paper"], default=ss["theme"], key="theme_ctl") or ss["theme"]
     prov = llm.available_providers()
     chips = "".join(f'<span class="sp-chip {"on" if prov[p] else "off"}">{"●" if prov[p] else "○"} {lbl}</span>'
                     for p, lbl in (("claude", "Claude"), ("gemini", "Gemini")))
@@ -120,14 +120,18 @@ lib = get_library()
 
 # ----------------------------------------------------------------------------- hero
 st.markdown(f"""
+<div class="sp-top"><span><b>✺ Swipe Predictor</b> · for Magicroll</span><span>Pre-render QA for micro-dramas</span><span>AI estimates, not audience data</span></div>
 <div class="sp-hero">
-  <h1>Find the exact second viewers will swipe away, <span style="color:{t['accent']}">before you render it.</span></h1>
-  <div class="tag">Paste a 1–2 minute micro-drama script → second-by-second attention heatmap, the top drop-offs with reasons
-  backed by real-video patterns, and rewrites that fix them. Built to sit inside Magicroll's script step, before render credits are spent.</div>
-  <div style="margin-top:10px">
-    <span class="sp-chip acc">Hook · Conflict · Curiosity · Emotion · Pace · Clarity</span>
-    <span class="sp-chip">Library: hidden identity &amp; revenge · {lib.stats['videos_total']} videos{' (demo)' if lib.stats['demo'] else ''} · {len(lib.patterns)} patterns</span>
-    <span class="sp-chip">AI reads · code does the maths</span>
+  <div class="sp-mosaic"><i></i><i></i><div class="tag">Write something,<br>see where they leave.</div></div>
+  <div class="sp-sheet">
+    <h1>Find the second viewers swipe away, <em>before you render it.</em></h1>
+    <div class="tag">Paste a 1–2 minute micro-drama script → second-by-second attention heatmap, the top drop-offs with reasons backed by
+    real-video patterns, and rewrites that fix them. Built to sit inside Magicroll's script step, before render credits are spent.</div>
+    <div style="margin-top:12px">
+      <span class="sp-chip acc">Hook · Conflict · Curiosity · Emotion · Pace · Clarity</span>
+      <span class="sp-chip">Library: hidden identity &amp; revenge · {lib.stats['videos_total']} videos{' (demo)' if lib.stats['demo'] else ''} · {len(lib.patterns)} patterns</span>
+      <span class="sp-chip">AI reads · code does the maths</span>
+    </div>
   </div>
 </div>
 <div class="sp-disclaimer">⚠️ <span><b>{DISCLAIMER}</b> Scores are predictions, not facts. Most Replayed measures rewatching on long-form video,
