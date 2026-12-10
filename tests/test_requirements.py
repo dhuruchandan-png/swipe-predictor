@@ -323,8 +323,11 @@ class TestCompliance:
         assert [p.name for p in self.CODE if banned.search(p.read_text(encoding="utf-8"))] == []
 
     def test_only_official_youtube_endpoints(self):
-        src = (ROOT / "tools" / "youtube_comments.py").read_text(encoding="utf-8")
-        assert "googleapis.com/youtube/v3" in src and "youtube.com/watch" not in src and "mostReplayed" not in src
+        assert "googleapis.com/youtube/v3" in (ROOT / "tools" / "yt_api.py").read_text(encoding="utf-8")
+        for name in ("yt_api", "youtube_comments", "youtube_discover"):
+            src = (ROOT / "tools" / f"{name}.py").read_text(encoding="utf-8")
+            assert not re.search(r"mostReplayed|heatMarker|youtube\.com/(watch\?.*urlopen|api/timedtext)", src), name
+            assert not re.search(r'"part"\s*:\s*"[^"]*statistics', src), name   # views/likes are never requested
 
     def test_commenter_identity_is_never_written_out(self):
         src = (ROOT / "tools" / "youtube_comments.py").read_text(encoding="utf-8")

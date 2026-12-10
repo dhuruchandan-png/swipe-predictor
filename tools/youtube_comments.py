@@ -18,29 +18,21 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
-import json
-import os
 import re
 import sys
-import urllib.parse
-import urllib.request
 from collections import Counter
 from pathlib import Path
 
-API = "https://www.googleapis.com/youtube/v3/"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import yt_api
+
 TS = re.compile(r"(?<!\d)(\d{1,2}):([0-5]\d)(?::([0-5]\d))?(?!\d)")
 OUT = Path(__file__).resolve().parent.parent / "data" / "comments"
 
 
-def _get(endpoint: str, params: dict) -> dict:
-    url = API + endpoint + "?" + urllib.parse.urlencode(params)
-    with urllib.request.urlopen(url, timeout=30) as r:
-        return json.loads(r.read().decode("utf-8"))
-
-
 def video_info(video_id: str, key: str) -> dict:
     """videos.list (1 quota unit): confirm the video is long-form and from an official channel before logging it."""
-    d = _get("videos", {"part": "snippet,contentDetails", "id": video_id, "key": key})
+    d = yt_api.get("videos", {"part": "snippet,contentDetails", "id": video_id}, key)
     if not d.get("items"):
         sys.exit(f"Video {video_id} not found or not public.")
     it = d["items"][0]
@@ -59,10 +51,10 @@ def pull(video_id: str, key: str, max_comments: int = 500) -> list[dict]:
     rows, token = [], None
     while len(rows) < max_comments:
         params = {"part": "snippet", "videoId": video_id, "maxResults": 100, "order": "relevance",
-                  "textFormat": "plainText", "key": key}
+                  "textFormat": "plainText"}
         if token:
             params["pageToken"] = token
-        d = _get("commentThreads", params)
+        d = yt_api.get("commentThreads", params, key)
         for it in d.get("items", []):
             top = it["snippet"]["topLevelComment"]["snippet"]
             # --- ingestion: keep ONLY these two fields; authorDisplayName / authorChannelId / profile URLs never leave this loop
@@ -82,12 +74,13 @@ def main():
     ap.add_argument("video_id")
     ap.add_argument("--max", type=int, default=500)
     a = ap.parse_args()
-    key = os.environ.get("YOUTUBE_API_KEY")
-    if not key:
-        sys.exit("Set YOUTUBE_API_KEY first.")
-    info = video_info(a.video_id, key)
-    print(f"{info['title']} · {info['channel']} · {info['duration']}")
-    rows = pull(a.video_id, key, a.max)
+    try:
+        key = yt_api.api_key()
+        info = video_info(a.video_id, key)
+        print(f"{info['title']} · {info['channel']} · {info['duration']}")
+        rows = pull(a.video_id, key, a.max)
+    except yt_api.YouTubeError as e:
+        sys.exit(f"YouTube API error: {e}")
     OUT.mkdir(parents=True, exist_ok=True)
     stamp = dt.date.today().isoformat()
     ex = OUT / f"{a.video_id}_{stamp}_excerpts.csv"

@@ -34,6 +34,21 @@ Works with **no API key** (offline rule judge). For the AI judges, copy `.stream
 `my_case.json` to what you *expect* (not what the tool happened to output) and say why in `"why"`. It is picked up by the CLI, pytest and the app's
 **Test Lab** tab (which also accepts uploads). `--judges auto` re-runs structure checks with the AI judges. Format: see `engine/cases.py`.
 
+## Finding the reference videos (YouTube Data API v3, official, Team B tool)
+One-time key: Google Cloud console → create/select a project → **APIs & Services → Library → YouTube Data API v3 → Enable** →
+**Credentials → Create credentials → API key** → restrict it to *YouTube Data API v3*. Put it in `.streamlit/secrets.toml` as `YOUTUBE_API_KEY`
+(or `export YOUTUBE_API_KEY=...`). **Do not add it to Streamlit Cloud**: the deployed app never calls YouTube.
+```bash
+python tools/youtube_discover.py --dry-run            # plan only, spends nothing
+python tools/youtube_discover.py --max-searches 6     # -> data/youtube_candidates/candidates_<date>.csv
+python tools/youtube_comments.py VIDEO_ID --max 500   # -> timestamp mention counts for the library sheet
+python tools/youtube_discover.py --purge              # delete stored API data older than 30 days
+```
+What it does: `search.list` (queries in `data/youtube_queries.json`, ordered by relevance) → `videos.list` (`snippet,contentDetails` only) to keep
+real long-form, non-live, de-duplicated videos → a CSV for Team B to **check by hand** (Most Replayed visible? the rights holder's own channel?
+set `keep=Y`). It never writes library rows, never reads Most Replayed, never requests views or likes, drops comment author fields, and stamps a
+`delete_by` date 30 days out. `search.list` has its own small daily allowance, so searches are capped per run (`--max-searches`). Mocked tests: `tests/test_youtube.py`.
+
 ## Before judging
 1. Replace `data/library_observations.csv` with the team's hand-logged sheet (columns in `data/library_template.csv`). The DEMO banner disappears.
 2. Save the 3 held-out videos as `data/backtest_real.json` (shape of `data/backtest_demo.json`) and run the Backtest tab.

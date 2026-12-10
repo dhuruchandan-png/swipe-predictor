@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from engine import cases, pipeline  # noqa: E402
+from engine import cases, pipeline
 
 
 def scaffold(path: Path) -> None:

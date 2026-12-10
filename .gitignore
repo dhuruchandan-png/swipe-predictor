@@ -5,3 +5,4 @@ __pycache__/
 data/comments/
 .pytest_cache/
 .venv/
+data/youtube_candidates/

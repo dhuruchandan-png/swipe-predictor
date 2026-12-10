@@ -1,0 +1,11 @@
+{
+  "_note": "Edit freely. One search per entry (search.list has a small daily call allowance, so keep this list short). Genre = hidden identity / revenge micro-drama, long 'full movie' cuts on official app channels.",
+  "queries": [
+    {"lang": "English", "relevanceLanguage": "en", "regionCode": "US", "q": "hidden billionaire revenge full movie micro drama"},
+    {"lang": "English", "relevanceLanguage": "en", "regionCode": "US", "q": "CEO hidden identity humiliated revenge full drama"},
+    {"lang": "Hindi", "relevanceLanguage": "hi", "regionCode": "IN", "q": "chhupa hua amir badla full movie hindi drama"},
+    {"lang": "Hindi", "relevanceLanguage": "hi", "regionCode": "IN", "q": "गरीब बनकर आया मालिक बदला फुल मूवी"},
+    {"lang": "Tamil", "relevanceLanguage": "ta", "regionCode": "IN", "q": "hidden identity revenge tamil full movie drama"},
+    {"lang": "Telugu", "relevanceLanguage": "te", "regionCode": "IN", "q": "hidden identity revenge telugu full movie drama"}
+  ]
+}
