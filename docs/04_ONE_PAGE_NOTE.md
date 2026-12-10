@@ -1,16 +1,18 @@
-# Swipe Predictor for Magicroll AI: one-page note (draft)
+# Swipe Predictor for Magicroll AI: one-page note
 
 **What it is.** A pre-render QA gate between "get a script" and "approve the voiceover" in Magicroll's Magic Agent flow. Paste one micro-drama episode; get a second-by-second attention heatmap, the top three drop-offs with timestamp, reason and library evidence, Retention / Hook (0-3s) / Cliffhanger (last 5s) scores, an unlock prediction, and rewrites of the weak moments re-scored before and after. This is a concept for Magicroll's flow, not a live integration.
 
-**Tools.** Claude Code (build), Streamlit and Plotly (app), Claude and Gemini APIs (read, score, rewrite), a deterministic rule judge (offline fallback), YouTube Data API v3 (`videos.list`, `commentThreads.list`, text and date only), Google Sheets (reference library), Neon Postgres (anonymous signals only).
+**Tools.** Claude Code (build), Vercel (static page + Python API, auto-deploys from GitHub), Plotly (charts), Gemini API (read, score, rewrite; the only AI provider), a deterministic rule judge (fallback when Gemini is unavailable), YouTube Data API v3 (`search.list`, `videos.list`, `commentThreads.list`; text and date only, used to find candidate videos), Neon Postgres (anonymous signals only).
 
 **Scoring logic.** AI reads; code computes. (1) Parse into beats. (2) Time each beat: 4 syllables/s (Indic aksharas) plus action, pause and reaction allowances; the brief's 2.5 words/s is a toggle. (3) Score six dimensions 0-100 per beat, each with a written reason and cited library patterns; pattern caps and floors are enforced in code. (4) Attention A(t) is a weighted mix of the six scores. (5) A hazard model turns attention and "time since something new happened" into a per-second chance of leaving; survival gives "% still watching". (6) Drop-offs are windows where hazard is 1.5x the median or attention falls below 40, ranked by audience lost. Constants are priors, tuned only against the backtest.
 
-**Library method.** 12 hidden-identity / revenge videos across apps and languages. Most Replayed peaks and dips read by hand (no API exists; no scraping), timestamp comments as corroboration, patterns written as numbered rules with "x of N" counts computed from the sheet. Three videos held out. *Status: demo data loaded until the real sheet is logged.*
+**Extra checks (each optional, each fails soft to the base result).** Beat checker (splits over-long beats; the model may fix speaker or type but never invent text). Genre detector (20 genres; weight adjustments are assumptions and always re-sum to 1). Judge runs (median of several scores; the spread feeds confidence). Verifier (rule checks and a critic; a beat whose reason contradicts its numbers is re-scored once, else marked low confidence). Simulated viewer panel (5 AI personas, labelled as not real people) with a High/Medium/Low agreement meter against the formula. Best-of-3 rewrites (sharper line, faster reveal, new hook), each safety-checked and re-scored in context. Calibration exists but stays off until fitted on 3+ real videos.
+
+**Library method.** 12 hidden-identity / revenge videos across apps and languages. Most Replayed peaks and dips read by hand (no API exists; no scraping), timestamp comments as corroboration, patterns written as numbered rules with "x of N" counts computed from the sheet. Three videos held out. *Status: 12 synthetic DEMO videos are loaded; the page says so. The real hand-logged sheet replaces them before judging.*
 
 **Accuracy.** Blind backtest on 3 held-out videos, Spearman rho against hand-noted Most Replayed intensity, reported with n and caveats (replays are not swipes). **rho = [pending real data], n = [pending].**
 
-**Level reached.** Lv3 (Fix) plus A/B openings, batch scan with paywall flag, and Hindi / Hinglish / Tamil scripts.
+**Level reached.** Lv2 (Predict) and Lv3 (Fix) are built and tested (168 automated tests, 19 known-answer cases). Lv1 is built but runs on demo data until 10+ real videos are logged, so we claim Lv3 in function and Lv1 only once the real library is in. Stretch: A/B openings, series scan with paywall flag, and Hindi / Hinglish / Tamil scripts.
 
 **Compliance.** Scores labelled as AI estimates everywhere (screen and every export). Official APIs only; commenter names never stored; no scores from views or likes. Scripts and rewrite text never stored; only anonymous signals are logged. Rewrites are original and pass a blocklist and a second safety check.
 
