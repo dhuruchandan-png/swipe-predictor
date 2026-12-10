@@ -12,7 +12,7 @@
 
 **Accuracy.** Blind backtest on 3 held-out videos, Spearman rho against hand-noted Most Replayed intensity, reported with n and caveats (replays are not swipes). **rho = [pending real data], n = [pending].**
 
-**Level reached.** Lv2 (Predict) and Lv3 (Fix) are built and tested (168 automated tests, 19 known-answer cases). Lv1 is built but runs on demo data until 10+ real videos are logged, so we claim Lv3 in function and Lv1 only once the real library is in. Stretch: A/B openings, series scan with paywall flag, and Hindi / Hinglish / Tamil scripts.
+**Level reached.** Lv2 (Predict) and Lv3 (Fix) are built and tested (173 automated tests, 19 known-answer cases; live on Vercel, Gemini fast mode scored the Hinglish sample in 23.7 s, rule-judge runs take about 2 s; YouTube search and comment-timestamp pulls checked live on 10 real videos, about 1 s each). Lv1 is built but runs on demo data until 10+ real videos are logged, so we claim Lv3 in function and Lv1 only once the real library is in. Stretch: A/B openings, series scan with paywall flag, and Hindi / Hinglish / Tamil scripts.
 
 **Compliance.** Scores labelled as AI estimates everywhere (screen and every export). Official APIs only; commenter names never stored; no scores from views or likes. Scripts and rewrite text never stored; only anonymous signals are logged. Rewrites are original and pass a blocklist and a second safety check.
 
