@@ -139,3 +139,34 @@ def test_event_payload_has_no_script_text(monkeypatch):
     blob = json.dumps(events.analysis_payload(res), ensure_ascii=False)
     assert "Good evening" not in blob and "MEERA" not in blob
     assert events.log_event("analysis", "x", {}) is None  # no DATABASE_URL: silent no-op, no crash
+
+
+def test_retired_gemini_model_falls_back_to_the_alias(monkeypatch):
+    from engine import llm
+    monkeypatch.setattr(llm, "_dead_gemini_models", set())
+    monkeypatch.setattr(llm, "_secret", lambda name, default="": "gemini-2.5-flash" if name == "GEMINI_MODEL" else default)
+    tried = []
+
+    class FakeModels:
+        def generate_content(self, model, contents, config):
+            tried.append(model)
+            if model == "gemini-2.5-flash":
+                raise RuntimeError("404 NOT_FOUND. This model is no longer available to new users")
+            return "ok"
+
+    class FakeClient:
+        models = FakeModels()
+
+    assert llm._gemini_generate(FakeClient(), "hi", None) == "ok"
+    assert tried == ["gemini-2.5-flash", "gemini-flash-latest"]
+    assert llm._gemini_generate(FakeClient(), "hi", None) == "ok"   # dead model is remembered, not retried
+    assert tried[2:] == ["gemini-flash-latest"]
+    # an unrelated error (bad key, quota) is not swallowed
+    class Boom:
+        class models:  # noqa: N801
+            @staticmethod
+            def generate_content(model, contents, config):
+                raise RuntimeError("403 PERMISSION_DENIED")
+    import pytest
+    with pytest.raises(RuntimeError, match="403"):
+        llm._gemini_generate(Boom(), "hi", None)

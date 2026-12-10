@@ -11,6 +11,7 @@ Gemini: response_mime_type=application/json (+ JSON schema when supported).
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import threading
@@ -20,6 +21,9 @@ try:  # streamlit secrets are optional (CLI / tests run without them)
     import streamlit as st
 except Exception:  # pragma: no cover
     st = None
+
+
+log = logging.getLogger("swipe.llm")
 
 
 class LLMError(RuntimeError):
@@ -144,6 +148,26 @@ def _strip_for_gemini(schema):
     return schema
 
 
+GEMINI_FALLBACK = "gemini-flash-latest"
+_dead_gemini_models: set[str] = set()
+
+
+def _gemini_generate(client, contents, gen_config):
+    """Call the configured Gemini model; if Google says it no longer exists (404 NOT_FOUND), remember that and retry
+    once with the always-current alias, so a retired model ID in the secrets cannot take the AI judge down."""
+    for model in dict.fromkeys([config()["gemini_model"], GEMINI_FALLBACK]):
+        if model in _dead_gemini_models:
+            continue
+        try:
+            return client.models.generate_content(model=model, contents=contents, config=gen_config)
+        except Exception as e:  # noqa: BLE001
+            if "NOT_FOUND" not in str(e) and "404" not in str(e):
+                raise
+            _dead_gemini_models.add(model)
+            log.warning("Gemini model %s unavailable (%s); trying the next one", model, str(e)[:120])
+    raise LLMError("No Gemini model available: the configured model and gemini-flash-latest were both rejected")
+
+
 def _gemini_call(system: str, user: str, schema: dict) -> dict:
     c = config()
     if not c["gemini_key"]:
@@ -161,8 +185,7 @@ def _gemini_call(system: str, user: str, schema: dict) -> dict:
             elif use_schema == "schema":
                 kwargs["response_schema"] = _strip_for_gemini(schema)
             prompt = user if use_schema else user + "\n\nReturn ONLY JSON matching:\n" + json.dumps(schema)
-            r = client.models.generate_content(model=c["gemini_model"], contents=prompt,
-                                               config=types.GenerateContentConfig(**kwargs))
+            r = _gemini_generate(client, prompt, types.GenerateContentConfig(**kwargs))
             return _extract_json(r.text)
         except Exception as e:  # noqa: BLE001
             errors.append(str(e)[:200])
@@ -199,7 +222,6 @@ def chat(system: str, messages: list[dict], max_tokens: int = 900) -> str:
 
         client = genai.Client(api_key=c["gemini_key"])
         convo = "\n\n".join(f"{m['role'].upper()}: {m['content']}" for m in messages)
-        r = client.models.generate_content(model=c["gemini_model"], contents=convo,
-                                           config=types.GenerateContentConfig(system_instruction=system))
+        r = _gemini_generate(client, convo, types.GenerateContentConfig(system_instruction=system))
         return r.text
     raise LLMError("No LLM key configured")
