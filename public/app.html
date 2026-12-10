@@ -50,6 +50,27 @@ mark,.hl{background:var(--lav);border-radius:6px;padding:1px 6px}
 .disc{margin-top:36px;font-size:.85rem;background:var(--glass);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.28);color:#fff;border-radius:99px;padding:12px 22px}
 .spin{display:inline-block;width:14px;height:14px;border:2px solid #fff6;border-top-color:#fff;border-radius:50%;animation:s 1s linear infinite;vertical-align:-2px;margin-right:8px}@keyframes s{to{transform:rotate(360deg)}}
 details{margin-top:10px}summary{cursor:pointer;color:var(--olive);font-weight:500}a{color:var(--olive)}
+
+.phwrap{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap}
+.phone{width:330px;height:620px;border-radius:44px;padding:12px;background:#0d0f0a;position:relative;box-shadow:0 0 0 2px rgba(255,255,255,.25),0 30px 60px rgba(0,0,0,.35);flex:0 0 auto}
+.screen{width:100%;height:100%;border-radius:34px;overflow:hidden;position:relative;background:#111;transition:background .4s}
+.notch{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:110px;height:24px;background:#0d0f0a;border-radius:14px;z-index:5}
+.prog{position:absolute;top:44px;left:14px;right:14px;height:6px;display:flex;gap:1px;z-index:4;cursor:pointer}.prog i{flex:1;border-radius:2px;opacity:.45}.prog i.past{opacity:1}
+.cap{position:absolute;left:16px;right:62px;bottom:120px;z-index:4;color:#fff}
+.cap .who{font:400 .72rem DotGothic16,monospace;letter-spacing:.1em;text-transform:uppercase;opacity:.85;margin-bottom:6px}
+.cap .line{font:500 21px/1.3 Outfit,sans-serif;text-shadow:0 2px 12px rgba(0,0,0,.6)}.cap .line.act{font-style:italic;font-weight:300;font-size:17px}
+.rail{position:absolute;right:12px;bottom:120px;width:36px;height:250px;z-index:4;display:flex;flex-direction:column;align-items:center;gap:8px;color:#eee}
+.rail small{font-size:10px}.meter{width:12px;flex:1;border-radius:8px;background:rgba(255,255,255,.15);position:relative;overflow:hidden}.meter b{position:absolute;bottom:0;left:0;right:0;border-radius:8px;transition:height .25s,background .25s}
+.eye{position:absolute;left:16px;bottom:30px;z-index:4;color:#fff}.eye .big{font:300 42px/1 Outfit,sans-serif}.eye .lbl{font-size:12px;opacity:.8}
+.pts{position:absolute;right:16px;bottom:34px;z-index:4;color:#fff;font:400 .8rem DotGothic16,monospace;opacity:.9}
+.toast{position:absolute;top:62px;left:14px;right:14px;z-index:6;background:#e0795a;color:#fff;border-radius:14px;padding:9px 12px;font-size:13px;font-weight:600;transform:translateY(-20px);opacity:0;transition:.25s}.toast.show{transform:none;opacity:1}
+.swipe{position:absolute;left:0;right:0;bottom:84px;text-align:center;z-index:4;color:#fff;font-size:12px;opacity:0;transition:opacity .3s}
+.ghost{position:absolute;bottom:90px;font-size:18px;z-index:3;animation:flt 1.6s ease-out forwards;pointer-events:none}@keyframes flt{to{transform:translateY(-260px);opacity:0}}
+.grain{position:absolute;inset:0;background:radial-gradient(500px 300px at 50% 20%,rgba(255,255,255,.10),transparent 60%),linear-gradient(180deg,rgba(0,0,0,.15),rgba(0,0,0,.65));z-index:2}
+.phside{flex:1 1 360px;min-width:300px}.phside .card{margin-bottom:14px;padding:18px 22px;border-radius:26px}
+.phside input[type=range]{width:100%;accent-color:var(--olive);padding:0;background:none}
+.dimrow{display:flex;align-items:center;gap:8px;font-size:12px;margin:4px 0}.dimrow span:first-child{width:70px;color:var(--mut)}.dimrow .bar{flex:1;height:8px;border-radius:6px;background:var(--cream2);overflow:hidden}.dimrow .bar b{display:block;height:100%;transition:width .25s}.dimrow span:last-child{width:28px;text-align:right;font-weight:600}
+.dropitem{display:flex;justify-content:space-between;gap:8px;padding:9px 12px;border-radius:16px;background:var(--cream2);margin:6px 0;cursor:pointer;font-size:13px}.dropitem.active{outline:2px solid var(--bad)}
 </style></head><body><main>
 <div class="top"><span><b>✺ Swipe Predictor</b> · for Magicroll</span><span id="status"></span></div>
 <h1>See where viewers swipe away, <em>before you render.</em></h1>
@@ -79,6 +100,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--olive);font-weight:50
 </section>
 
 <section class="pane" id="p-dash"><div id="dash"><div class="card mut">Paste a script and press <b>Predict swipes</b> first.</div></div></section>
+<section class="pane" id="p-phone"><div id="phone"><div class="card mut">Predict first, then scrub through the episode second by second here.</div></div></section>
 <section class="pane" id="p-fix"><div id="fix"><div class="card mut">Predict first, then generate fixes here.</div></div></section>
 <section class="pane" id="p-export"><div id="exp"><div class="card mut">Predict first to unlock the downloads.</div></div></section>
 
@@ -109,10 +131,10 @@ const lay=(t,h=280)=>({title:{text:t,font:{size:14}},height:h,margin:{l:40,r:14,
 const cfg={displayModeBar:false,responsive:true};
 
 // ---- tabs
-const TABS=[['start','🧭 Start here'],['dash','📊 Dashboard'],['fix','🛠 Fix it'],['ab','🅰️🅱️ A/B openings'],['series','📺 Series scan'],['yt','📚 Library builder'],['export','📦 Export'],['how','ℹ️ How it works']];
+const TABS=[['start','🧭 Start here'],['dash','📊 Dashboard'],['phone','📱 Phone view'],['fix','🛠 Fix it'],['ab','🅰️🅱️ A/B openings'],['series','📺 Series scan'],['yt','📚 Library builder'],['export','📦 Export'],['how','ℹ️ How it works']];
 $('#tabs').innerHTML=TABS.map(([k,l])=>`<button data-k="${k}">${l}</button>`).join('');
 function show(k){document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+k));
-  if(k==='dash'&&R)draw(R)}
+  if(k==='dash'&&R)draw(R);if(k==='phone'&&R)renderPhone(R)}
 $('#tabs').onclick=e=>e.target.dataset.k&&show(e.target.dataset.k);show('start');
 
 // ---- api
@@ -128,7 +150,7 @@ fetch('/api/index?health=1').then(r=>r.json()).then(h=>{$('#status').innerHTML=`
 
 $('#go').onclick=async()=>{$('#err').innerHTML='';busy($('#go'),true,'Reading the script…');
   try{const j=await api({script:$('#script').value,action:'analyze',fast:!$('#deep').checked});R=j.result;FIX=null;$('#fix').innerHTML='<div class="card mut">Press the button to write fixes.</div><p><button class="pri" id="mkfix">✨ Generate fixes</button></p>';
-    $('#mkfix').onclick=makeFix;exportTab();show('dash')}catch(e){fail(e)}finally{busy($('#go'),false)}};
+    $('#mkfix').onclick=()=>makeFix();exportTab();show('dash')}catch(e){fail(e)}finally{busy($('#go'),false)}};
 
 // ---- widgets
 function kpis(r,b){const h=r.headline,hb=b&&b.headline;const k=(l,v,key,pct='')=>{const d=hb?v-hb[key]*(key==='unlock_p'?100:1):0;return `<div class="card kpi"><div class="l">${l}</div><div class="v" style="color:${col(pct===''?v:v)}">${v.toFixed(0)}${pct}</div>${hb&&Math.abs(d)>=.5?`<div class="${d>0?'up':'dn'}">${d>0?'▲':'▼'} ${Math.abs(d).toFixed(0)}</div>`:'<div class="l">&nbsp;</div>'}</div>`};
@@ -140,25 +162,38 @@ function chips(r){let c='';if(r.meta.genre)c+=`<span class="chip acc" title="Gen
   if(Object.keys(r.judge_errors||{}).length)c+=`<span class="chip bad" title="${esc(Object.values(r.judge_errors)[0].slice(0,200))}">Gemini unavailable (quota or overload): rule judge used</span>`;
   for(const [k,s] of Object.entries(r.layers))if(!s.ok)c+=`<span class="chip bad" title="${esc(s.error)}">${esc(k)} unavailable</span>`;
   return c}
+const beatTxt=r=>r.idx?r.seconds.map(s=>((r.beats[r.idx[s]]||{}).text||'').slice(0,80)):r.seconds.map(()=>'');
 function survival(id,r,b,title='% still watching'){const t=[];
   if(b)t.push({x:b.seconds,y:b.R.map(v=>v*100),name:'Before',mode:'lines',line:{color:C.bad,dash:'dash',width:2}});
-  t.push({x:r.seconds,y:r.R.map(v=>v*100),name:b?'After':'Formula',mode:'lines',fill:'tozeroy',fillcolor:'#5f7a1f26',line:{color:C.acc,width:3}});
+  t.push({x:r.seconds,y:r.R.map(v=>v*100),name:b?'After':'Formula',mode:'lines',fill:'tozeroy',fillcolor:'#5f7a1f26',line:{color:C.acc,width:3},text:beatTxt(r),hovertemplate:'%{x}s · %{y:.0f}% still watching<br>%{text}<extra></extra>'});
   if(r.panel&&!b)t.push({x:r.seconds,y:r.panel.curve.map(v=>v*100),name:'Viewer panel (simulated)',mode:'lines',line:{color:C.ink,width:3,dash:'dot',shape:'hv'}});
   r.dropoffs.forEach(d=>t.push({x:[d.start],y:[r.R[Math.min(d.start,r.R.length-1)]*100],mode:'markers+text',text:['⚠'+d.rank],textposition:'top center',marker:{size:12,color:C.bad,symbol:'triangle-down'},showlegend:false,hovertext:`${d.label}: −${d.viewers_lost.toFixed(1)} pts`,hoverinfo:'text'}));
   Plotly.newPlot(id,t,{...lay(title,300),yaxis:{range:[0,102],ticksuffix:'%'},xaxis:{title:'seconds'}},cfg)}
-function heat(id,r){Plotly.newPlot(id,[{z:[r.A],x:r.seconds,type:'heatmap',colorscale:[[0,'#e0795a'],[.5,'#eeede4'],[1,'#4f6a17']],zmin:0,zmax:100,showscale:false,hovertemplate:'%{x}s: attention %{z:.0f}<extra></extra>'}],{...lay('Attention heatmap',110),yaxis:{visible:false}},cfg)}
+function heat(id,r){Plotly.newPlot(id,[{z:[r.A],x:r.seconds,type:'heatmap',colorscale:[[0,'#e0795a'],[.5,'#eeede4'],[1,'#4f6a17']],zmin:0,zmax:100,showscale:false,text:[beatTxt(r)],hovertemplate:'%{x}s: attention %{z:.0f}<br>%{text}<extra></extra>'}],{...lay('Attention heatmap',110),yaxis:{visible:false}},cfg)}
 function dimbars(id,r){const k=Object.keys(r.dims),v=k.map(x=>r.dims[x]);Plotly.newPlot(id,[{x:v,y:k.map(x=>x[0].toUpperCase()+x.slice(1)),type:'bar',orientation:'h',marker:{color:v.map(col)},text:v.map(x=>x.toFixed(0)),textposition:'outside'}],{...lay('Strengths and weak spots',260),xaxis:{range:[0,105],visible:false},yaxis:{autorange:'reversed'}},cfg)}
 function dropbars(id,r){if(!r.dropoffs.length)return $('#'+id).innerHTML='<div class="chip ok">No drop-offs 🎉</div>';
   Plotly.newPlot(id,[{x:r.dropoffs.map(d=>d.label),y:r.dropoffs.map(d=>d.viewers_lost),type:'bar',marker:{color:C.bad},text:r.dropoffs.map(d=>'−'+d.viewers_lost.toFixed(0)),textposition:'outside'}],{...lay('Audience lost per drop-off (pts)',260),yaxis:{visible:false}},cfg)}
 function donut(id,pct,t){Plotly.newPlot(id,[{values:[pct,100-pct],type:'pie',hole:.72,sort:false,marker:{colors:[col(pct),'#eee']},textinfo:'none',hoverinfo:'skip',showlegend:false}],{...lay(t,230),margin:{l:10,r:10,t:40,b:10},annotations:[{text:`<b>${pct.toFixed(0)}%</b>`,showarrow:false,font:{size:26}}]},cfg)}
+
+
+function swipeRisk(id,r){if(!r.h)return;Plotly.newPlot(id,[{x:r.seconds,y:r.h.map(v=>v*100),type:'scatter',mode:'lines',fill:'tozeroy',fillcolor:'#e0795a33',line:{color:C.bad,width:2},text:beatTxt(r),hovertemplate:'%{x}s · %{y:.1f}% chance of leaving<br>%{text}<extra></extra>'}],
+  {...lay('Swipe risk per second (click to watch that moment)',260),yaxis:{ticksuffix:'%'},xaxis:{title:'seconds'},shapes:r.dropoffs.map(d=>({type:'rect',xref:'x',yref:'paper',x0:d.start,x1:d.end,y0:0,y1:1,fillcolor:'#e0795a22',line:{width:0}})),
+   annotations:r.dropoffs.map(d=>({x:(d.start+d.end)/2,y:1,yref:'paper',text:'⚠'+d.rank,showarrow:false,font:{size:12}}))},cfg)}
+function dimTime(id,r){const names={hook:'Hook',conflict:'Conflict',curiosity:'Curiosity',emotion:'Emotion',pace:'Pace',clarity:'Clarity'},pal=['#5f7a1f','#e0795a','#b79be8','#d9a441','#3f8f8a','#8d9a2a'];
+  Plotly.newPlot(id,Object.keys(names).map((d,i)=>({x:r.beats.map(b=>(b.start+b.end)/2),y:r.beats.map(b=>b.scores[d]),name:names[d],mode:'lines+markers',line:{color:pal[i],width:2,shape:'spline'},marker:{size:6},text:r.beats.map(b=>b.text.slice(0,70)),hovertemplate:names[d]+' %{y}<br>%{text}<extra></extra>'})),
+  {...lay('Six scores through the episode (click a legend name to hide it)',300),yaxis:{range:[0,100]},xaxis:{title:'seconds'}},cfg)}
+function clickJump(id){const el=document.getElementById(id);if(el&&el.on)el.on('plotly_click',e=>{const x=e.points[0].x;if(typeof x==='number')phoneSeek(Math.round(x))})}
 
 function draw(r){$('#dash').innerHTML=`
  <h2 style="margin-top:0">${esc(r.meta.title||'Episode')}</h2><div>${chips(r)}</div>${(r.meta.warnings||[]).map(w=>`<div class="chip bad">${esc(w)}</div>`).join('')}
  <div style="margin:18px 0">${kpis(r,null)}</div>
  <div class="grid g2"><div class="card"><div id="c1"></div></div><div class="card"><div id="c2"></div></div></div>
  <div class="card" style="margin-top:20px"><div id="c3"></div></div>
+ <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:20px"><div class="card"><div id="c6"></div></div><div class="card"><div id="c7"></div></div></div>
  <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:20px"><div class="card"><div id="c4"></div></div><div class="card"><div id="c5"></div></div></div>
  <h2>Top fixes</h2><div class="card"><ol style="margin:0;padding-left:20px">${r.summary.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></div>
+ <div class="card" id="autofixcard" style="margin-top:16px"><b>Want me to fix this automatically?</b><div class="small mut" style="margin:4px 0 10px">I rewrite the weak moments, re-score them and show before and after. Your original stays untouched until you choose to use the fixed one.</div>
+   <button class="pri" id="autofix">✨ Yes, fix my script</button> <button id="nofix">No thanks</button></div>
  <h2>Drop-offs</h2>${r.dropoffs.map(d=>`<div class="card drop" style="margin-bottom:16px"><b>${d.label}</b> · −${d.viewers_lost.toFixed(1)} pts ${d.confidence&&d.confidence!=='n/a'?`<span class="chip ${d.confidence==='Low'?'bad':d.confidence==='High'?'ok':''}">${d.confidence} confidence</span>`:''}
    <h4>“${esc(d.worst_text.slice(0,140))}”</h4><div class="small"><b>Risk:</b> ${esc(d.weak_dims.join(', '))}. ${esc(d.reason||'')}</div>
    <div style="margin-top:8px">${d.patterns.map(p=>`<span class="chip acc" title="${esc(p.text)}">${p.id} ${esc(p.name)}</span>`).join('')}</div>
@@ -167,19 +202,70 @@ function draw(r){$('#dash').innerHTML=`
    <details><summary>See each viewer</summary><table><tr><th>Viewer</th><th>State</th><th>Swiped at</th><th>Why</th></tr>${r.panel.viewers.map(v=>`<tr><td>${esc(v.persona_name)}</td><td>${esc(v.framing)}</td><td>${esc(v.swipe_label)}</td><td>${esc(v.reason)}</td></tr>`).join('')}</table></details></div>`:''}
  <h2>Moment by moment</h2><div class="card"><table><tr><th>Time</th><th>Moment</th><th>Attention</th><th>Why</th></tr>${r.beats.map(b=>{const a=r.A.slice(Math.floor(b.start),Math.max(Math.floor(b.start)+1,Math.round(b.end)));const m=a.reduce((x,y)=>x+y,0)/(a.length||1);
    return `<tr><td>${ts(b.start)}–${ts(b.end)}</td><td>${b.speaker?`<b>${esc(b.speaker)}:</b> `:''}${esc(b.text)}${b.low_confidence?' <span class="chip bad">low confidence</span>':''}</td><td><div class="bar"><i style="width:${m}%;background:${col(m)}"></i></div>${m.toFixed(0)}</td><td class="small mut">${esc(b.reason)}</td></tr>`}).join('')}</table></div>`;
-  survival('c1',r,null);donut('c2',r.agreement!=null?r.agreement:r.headline.completion,r.agreement!=null?'Model agreement':'Predicted completion');heat('c3',r);dimbars('c4',r);dropbars('c5',r)}
+  survival('c1',r,null);swipeRisk('c6',r);dimTime('c7',r);['c1','c3','c6'].forEach(clickJump);
+  $('#autofix').onclick=async()=>{await makeFix($('#autofix'));if(FIX)show('fix')};$('#nofix').onclick=()=>$('#autofixcard').remove();
+  donut('c2',r.agreement!=null?r.agreement:r.headline.completion,r.agreement!=null?'Model agreement':'Predicted completion');heat('c3',r);dimbars('c4',r);dropbars('c5',r)}
+
+
+// ---- phone viewer simulator (scrub through the episode second by second)
+const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),mixc=(a,b,k)=>{const x=hx(a),y=hx(b);return 'rgb('+x.map((v,i)=>Math.round(v+(y[i]-v)*k)).join(',')+')'};
+const acol=a=>a<50?mixc('#e0795a','#c9c25a',a/50):mixc('#c9c25a','#6f8f24',(a-50)/50);
+let PH=null;
+function phoneSeek(s){show('phone');if(PH)PH.seek(s)}
+function renderPhone(r){if(PH)PH.playing=false;const n=r.A.length;if(!n||!r.idx){$('#phone').innerHTML='<div class="card mut">Run Predict again to load the viewer simulator.</div>';return}
+  $('#phone').innerHTML=`<div class="phwrap"><div class="phone"><div class="screen" id="scr"><div class="notch"></div><div class="grain"></div><div class="prog" id="prog"></div><div class="toast" id="toast"></div>
+   <div class="cap"><div class="who" id="who"></div><div class="line" id="line">Press ▶ to watch it the way a viewer would.</div></div>
+   <div class="rail"><small>ATTN</small><div class="meter"><b id="meter"></b></div><small id="aval">–</small></div><div class="swipe" id="swipe">⬆︎<br>swipe risk</div>
+   <div class="eye"><div class="big" id="eye">100%</div><div class="lbl">predicted still watching</div></div><div class="pts" id="pts">0:00</div></div></div>
+  <div class="phside"><div class="card"><button class="pri" id="play">▶ Play</button> <button id="restart">↺ Restart</button> <button class="sp" data-s="1">1×</button><button class="sp" data-s="2">2×</button><button class="sp" data-s="4">4×</button>
+   <div class="small mut" style="margin:8px 0 4px">Drag to any second · Space = play/pause · ←/→ = step</div><input type="range" id="scrub" min="0" max="${Math.max(1,n-1)}" step="0.1" value="0"></div>
+   <div class="card"><div id="phc"></div></div>
+   <div class="card"><h4 id="bt" style="margin-top:0">Beat</h4><div id="dims"></div><div id="pats" style="margin-top:6px"></div><div class="small mut" id="why" style="margin-top:6px"></div></div>
+   <div class="card"><h4 style="margin-top:0">Drop-offs (click to jump)</h4><div id="drops">${r.dropoffs.length?'':'<div class="chip ok">No window crosses the drop-off threshold.</div>'}</div></div></div></div>`;
+  const P=PH={t:0,playing:false,speed:1,last:null,lastBeat:-1,ghost:0},prog=$('#prog'),dn={hook:'Hook',conflict:'Conflict',curiosity:'Curiosity',emotion:'Emotion',pace:'Pace',clarity:'Clarity'};
+  for(let i=0;i<n;i++){const el=document.createElement('i');el.style.background=acol(r.A[i]);el.title=ts(i)+' · attention '+Math.round(r.A[i]);el.onclick=()=>P.seek(i);prog.appendChild(el)}
+  r.dropoffs.forEach(d=>{const el=document.createElement('div');el.className='dropitem';el.id='dr'+d.rank;el.innerHTML=`<span><b>⚠ ${d.rank} · ${d.label}</b><br><span class="small mut">${esc(d.weak_dims.join(' · '))}</span></span><b>−${d.viewers_lost.toFixed(0)}</b>`;el.onclick=()=>P.seek(d.start);$('#drops').appendChild(el)});
+  const draw2=()=>{const t0=Math.min(n-1,Math.floor(P.t)),b=r.beats[r.idx[t0]];Plotly.react('phc',[{x:r.seconds,y:r.R.map(v=>v*100),mode:'lines',line:{color:C.acc,width:3},fill:'tozeroy',fillcolor:'#5f7a1f22',hovertemplate:'%{x}s · %{y:.0f}% still watching<extra></extra>'},
+    {x:[t0],y:[r.R[t0]*100],mode:'markers',marker:{size:12,color:C.ink},hoverinfo:'skip'}],{...lay('Audience leaking, live',200),showlegend:false,yaxis:{range:[0,102],ticksuffix:'%'},
+    shapes:r.dropoffs.map(d=>({type:'rect',xref:'x',yref:'paper',x0:d.start,x1:d.end,y0:0,y1:1,fillcolor:'#e0795a2e',line:{width:0}}))},cfg)};
+  P.render=()=>{const s=Math.min(n-1,Math.floor(P.t)),bi=r.idx[s],b=r.beats[bi],a=r.A[s];
+    $('#pts').textContent=ts(P.t)+' / '+ts(r.duration);$('#eye').textContent=Math.round(100*r.R[s])+'%';$('#aval').textContent=Math.round(a);
+    const m=$('#meter');m.style.height=a+'%';m.style.background=acol(a);$('#scr').style.background='linear-gradient(160deg,'+acol(a)+',#0b0d08 75%)';
+    [...prog.children].forEach((el,i)=>el.classList.toggle('past',i<=s));$('#scrub').value=P.t;
+    if(bi!==P.lastBeat){P.lastBeat=bi;const act=b.type==='action'||b.type==='pause';$('#who').textContent=act?'🎬 scene':(b.speaker||'')+(b.type==='vo'?' (V.O.)':'');
+      const ln=$('#line');ln.textContent=b.text;ln.className='line'+(act?' act':'');$('#bt').textContent=`Moment ${b.id} · ${ts(b.start)}–${ts(b.end)}`;
+      $('#dims').innerHTML=Object.entries(dn).map(([k,l])=>{const v=Math.round(b.scores[k]);return `<div class="dimrow"><span>${l}</span><span class="bar"><b style="width:${v}%;background:${acol(v)}"></b></span><span>${v}</span></div>`}).join('');
+      $('#pats').innerHTML=(b.patterns||[]).map(x=>`<span class="chip acc">${esc(x)}</span>`).join('');$('#why').textContent=b.reason||''}
+    const dz=r.dropoffs.find(d=>s>=d.start&&s<d.end),tt=$('#toast');r.dropoffs.forEach(d=>{const e=$('#dr'+d.rank);e&&e.classList.toggle('active',dz===d)});
+    if(dz){tt.textContent='⚠ Drop-off '+dz.rank+' · '+dz.weak_dims.join(' · ');tt.classList.add('show')}else tt.classList.remove('show');
+    const risk=Math.min(1,r.h[s]/0.04);$('#swipe').style.opacity=risk>.45?risk:0;
+    if(P.playing&&risk>.5&&performance.now()-P.ghost>650/P.speed){P.ghost=performance.now();const g=document.createElement('div');g.className='ghost';g.textContent='👆';g.style.left=(30+Math.random()*220)+'px';$('#scr').appendChild(g);setTimeout(()=>g.remove(),1600)}
+    draw2()};
+  P.seek=s=>{P.t=Math.max(0,Math.min(n-.01,s));P.lastBeat=-1;P.render()};
+  const loop=ts_=>{if(!P.playing){P.last=null;return}if(P.last!==null)P.t+=(ts_-P.last)/1000*P.speed;P.last=ts_;
+    if(P.t>=n-.01){P.t=n-.01;P.playing=false;$('#play').textContent='▶ Play';P.render();return}P.render();requestAnimationFrame(loop)};
+  P.toggle=()=>{P.playing=!P.playing;if(P.playing&&P.t>=n-.02)P.t=0;$('#play').textContent=P.playing?'⏸ Pause':'▶ Play';requestAnimationFrame(loop)};
+  $('#play').onclick=P.toggle;$('#restart').onclick=()=>P.seek(0);$('#scrub').oninput=e=>P.seek(parseFloat(e.target.value));
+  document.querySelectorAll('.sp').forEach(b=>b.onclick=()=>{P.speed=+b.dataset.s;document.querySelectorAll('.sp').forEach(x=>x.classList.toggle('pri',x===b))});document.querySelector('.sp[data-s="1"]').classList.add('pri');
+  P.render()}
+document.addEventListener('keydown',e=>{if(!PH||!document.querySelector('#p-phone.on')||/TEXTAREA|INPUT/.test(e.target.tagName))return;
+  if(e.code==='Space'){e.preventDefault();PH.toggle()}if(e.code==='ArrowRight')PH.seek(Math.floor(PH.t)+1);if(e.code==='ArrowLeft')PH.seek(Math.floor(PH.t)-1)});
 
 // ---- fix tab
-async function makeFix(){const b=$('#mkfix');busy(b,true,'Writing and re-scoring fixes…');$('#err').innerHTML='';
+async function makeFix(btn){const b=btn||$('#mkfix');busy(b,true,'Writing and re-scoring fixes…');$('#err').innerHTML='';
   try{const j=await api({script:$('#script').value,action:'fix',fast:!$('#deep').checked});FIX=j;R=j.result;renderFix(j)}catch(e){fail(e)}finally{if(b.isConnected)busy(b,false)}}
 function renderFix(j){const a=j.after;if(!j.fixes.length)return $('#fix').innerHTML='<div class="card"><span class="chip ok">Nothing to fix</span> No drop-offs, and hook and cliffhanger are 60+.</div>';
   $('#fix').innerHTML=`<h2 style="margin-top:0">Before → after (predicted)</h2>${kpis(a,j.result)}
+  <h2>Your fixed script</h2><div class="card"><textarea id="fixedTxt" readonly style="min-height:200px">${esc(j.fixed_script||'')}</textarea>
+   <p><button id="cpFix">📋 Copy</button> <button id="dlFix">⬇️ Download .txt</button> <button class="pri" id="useFix">Use this script and re-predict</button></p></div>
   <div class="grid g2" style="margin-top:20px"><div class="card"><div id="f1"></div></div><div class="card"><div id="f2"></div></div></div>
   ${a.panel&&j.result.panel?`<div class="chip">Viewer panel retention: ${j.result.panel.retention.toFixed(0)} → ${a.panel.retention.toFixed(0)} (simulated)</div>`:''}
   <h2>${j.fixes.length} rewrites applied</h2>${j.fixes.map(f=>`<div class="card" style="margin-bottom:16px"><b>${esc(f.label)}</b> <span class="chip acc">${esc(f.technique)}</span><span class="chip ok">✓ safety &amp; originality</span><span class="chip">${esc(f.source||'')}</span>
    <div class="grid" style="grid-template-columns:1fr 1fr"><div><div class="small mut">Before</div>${f.before.map(x=>`<div class="old">${x.speaker?esc(x.speaker)+': ':''}${esc(x.text)}</div>`).join('')}</div>
    <div><div class="small mut">After</div>${f.after.map(x=>`<div class="new">${x.speaker?esc(x.speaker)+': ':'🎬 '}${esc(x.text)}</div>`).join('')}</div></div>
    <div class="small mut">${esc(f.why)}</div>${f.alternatives.length?`<details><summary>Alternatives (not applied)</summary>${f.alternatives.map(x=>`<p class="small"><b>${esc(x.strategy.replace('_',' '))}</b> · predicted ${x.score??'n/a'} · ${x.safe?'✓ safe':'⚠ not safe'}<br>${esc(x.text)}</p>`).join('')}</details>`:''}</div>`).join('')}`;
+  $('#cpFix').onclick=()=>navigator.clipboard.writeText(j.fixed_script||'');$('#dlFix').onclick=()=>dl(`fixed_script_${a.meta.hash}.txt`,j.fixed_script||'','text/plain');
+  $('#useFix').onclick=()=>{$('#script').value=j.fixed_script||'';$('#go').click()};
   survival('f1',a,j.result,'% still watching: before vs after');
   Plotly.newPlot('f2',[{x:j.result.seconds,y:j.result.A,name:'Before',mode:'lines',line:{color:C.bad,dash:'dash'}},{x:a.seconds,y:a.A,name:'After',mode:'lines',line:{color:C.acc,width:3}}],{...lay('Attention: before vs after',300),yaxis:{range:[0,100]}},cfg)}
 

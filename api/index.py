@@ -45,7 +45,7 @@ def serialize(res: dict) -> dict:
         "meta": {k: res["meta"].get(k) for k in ("title", "language", "hash", "warnings", "genre", "parser_corrections", "rewrite_error")},
         "judges": res["scores"]["judges_used"], "judge_errors": res["scores"].get("errors", {}), "elapsed_s": res.get("elapsed_s"),
         "headline": agg["headline"], "duration": agg["duration"],
-        "seconds": agg["seconds"], "A": agg["A"], "A_lo": agg.get("A_lo"), "A_hi": agg.get("A_hi"), "R": agg["R"],
+        "seconds": agg["seconds"], "A": agg["A"], "A_lo": agg.get("A_lo"), "A_hi": agg.get("A_hi"), "R": agg["R"], "h": agg["h"], "idx": agg["beat_index"],
         "beats": [beat_view(b, adj) for b in res["beats"]],
         "dims": {d: sum(adj[b["id"]][d] for b in res["beats"]) / len(res["beats"]) for d in aggregate.DIMS},
         "dropoffs": [{**{k: d[k] for k in ("rank", "label", "start", "end", "viewers_lost", "worst_text", "weak_dims", "reason", "mean_attention")},
@@ -155,6 +155,7 @@ def handle(body: dict) -> dict:
         if fixes:
             after = pipeline.apply_fixes(res, fixes, lib(), st)
             out["after"] = serialize(after)
+            out["fixed_script"] = after["meta"].get("script", "")
             events.log_event("fixes_applied", res["meta"]["hash"], {"offered": len(fixes), "retention_before": res["agg"]["headline"]["retention"],
                                                                      "retention_after": after["agg"]["headline"]["retention"]}, wait=True)
     return out
