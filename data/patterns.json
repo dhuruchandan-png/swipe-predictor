@@ -1,0 +1,559 @@
+{
+ "_note": "Seed pattern RULES for a HIDDEN IDENTITY / REVENGE reference library. Evidence counts ('x of N') are NEVER typed here: the app computes them live from data/library_observations.csv (your Google Sheet export). Team B: edit names/rules/moment_types to match what you actually saw, add or delete patterns, keep IDs stable.",
+ "patterns": [
+  {
+   "id": "P01",
+   "name": "Humiliation or injustice in the first 3 seconds",
+   "direction": "peak",
+   "dimensions": [
+    "Hook↑",
+    "Emotion↑"
+   ],
+   "moment_types": [
+    "public_humiliation",
+    "injustice"
+   ],
+   "rule": "If the episode opens (0-3s) on a character being humiliated or wronged in public, Hook >= 80 and Emotion >= 65.",
+   "condition": {
+    "position": "first3",
+    "keywords": [
+     "CONFLICT"
+    ]
+   },
+   "floors": {
+    "hook": 80,
+    "emotion": 65
+   }
+  },
+  {
+   "id": "P02",
+   "name": "Opening on an establishing shot, title or greeting",
+   "direction": "dip",
+   "dimensions": [
+    "Hook↓"
+   ],
+   "moment_types": [
+    "establishing_shot",
+    "small_talk"
+   ],
+   "rule": "If 0-3s is a location shot, logo, title or greeting with no trouble on screen, Hook <= 30.",
+   "condition": {
+    "position": "first3",
+    "keywords": [
+     "GREETING"
+    ]
+   },
+   "caps": {
+    "hook": 30
+   }
+  },
+  {
+   "id": "P03",
+   "name": "Secret object or document reveal (photo, letter, will, report)",
+   "direction": "peak",
+   "dimensions": [
+    "Curiosity↑"
+   ],
+   "moment_types": [
+    "secret_object_reveal"
+   ],
+   "rule": "If a beat reveals a physical object that carries a secret, Curiosity >= 75.",
+   "condition": {
+    "keywords": [
+     "REVEAL"
+    ],
+    "new_info": true,
+    "type_in": [
+     "action",
+     "dialogue"
+    ]
+   },
+   "floors": {
+    "curiosity": 75
+   }
+  },
+  {
+   "id": "P04",
+   "name": "Identity reveal: the 'nobody' is the heir / CEO / real parent",
+   "direction": "peak",
+   "dimensions": [
+    "Conflict↑",
+    "Emotion↑",
+    "Curiosity↑"
+   ],
+   "moment_types": [
+    "identity_reveal",
+    "power_reversal"
+   ],
+   "rule": "If a reveal flips who holds power (stakes_change = +2), Conflict, Emotion and Curiosity >= 70.",
+   "condition": {
+    "keywords": [
+     "REVEAL"
+    ],
+    "stakes_min": 2
+   },
+   "floors": {
+    "conflict": 70,
+    "emotion": 70,
+    "curiosity": 70
+   }
+  },
+  {
+   "id": "P05",
+   "name": "Slap or physical confrontation",
+   "direction": "peak",
+   "dimensions": [
+    "Conflict↑",
+    "Emotion↑"
+   ],
+   "moment_types": [
+    "slap_confrontation"
+   ],
+   "rule": "If a beat contains a slap, shove or thrown object between characters, Conflict >= 80 and Emotion >= 65 (rewrites must not glorify it).",
+   "condition": {
+    "regex": "slap|thappad|shove|throws?|hits?\\b|grabs?|थप्पड़"
+   },
+   "floors": {
+    "conflict": 80,
+    "emotion": 65
+   }
+  },
+  {
+   "id": "P06",
+   "name": "Confrontation interrupted by an entry",
+   "direction": "peak",
+   "dimensions": [
+    "Curiosity↑",
+    "Conflict↑"
+   ],
+   "moment_types": [
+    "interrupted_confrontation",
+    "silent_entry_reaction"
+   ],
+   "rule": "If someone walks in during a confrontation, Curiosity >= 70.",
+   "condition": {
+    "keywords": [
+     "ENTRY"
+    ],
+    "prev_stakes_min": 1
+   },
+   "floors": {
+    "curiosity": 70
+   }
+  },
+  {
+   "id": "P07",
+   "name": "Exposition monologue longer than 10s with no new conflict",
+   "direction": "dip",
+   "dimensions": [
+    "Pace↓",
+    "Curiosity↓"
+   ],
+   "moment_types": [
+    "phone_exposition",
+    "monologue_exposition",
+    "flashback_exposition"
+   ],
+   "rule": "If one speaker talks for >10s (run of dialogue beats), stakes_change <= 0 and no question is opened, Pace <= 35 and Curiosity <= 40.",
+   "condition": {
+    "type_in": [
+     "dialogue",
+     "vo"
+    ],
+    "min_run": 10,
+    "stakes_max": 0,
+    "opens_question": false
+   },
+   "caps": {
+    "pace": 35,
+    "curiosity": 40
+   }
+  },
+  {
+   "id": "P08",
+   "name": "Phone-call exposition",
+   "direction": "dip",
+   "dimensions": [
+    "Pace↓",
+    "Curiosity↓",
+    "Clarity↓"
+   ],
+   "moment_types": [
+    "phone_exposition"
+   ],
+   "rule": "If information arrives through a phone call / voice-over with no new turn, Pace <= 40, Curiosity <= 45.",
+   "condition": {
+    "type_in": [
+     "vo"
+    ],
+    "new_info": false
+   },
+   "caps": {
+    "pace": 40,
+    "curiosity": 45
+   }
+  },
+  {
+   "id": "P09",
+   "name": "Backstory explained instead of shown (flashback / 'years ago')",
+   "direction": "dip",
+   "dimensions": [
+    "Pace↓"
+   ],
+   "moment_types": [
+    "flashback_exposition",
+    "monologue_exposition"
+   ],
+   "rule": "If a beat explains the past in words with no stakes change, Pace <= 40.",
+   "condition": {
+    "keywords": [
+     "EXPOSITION"
+    ],
+    "stakes_max": 0
+   },
+   "caps": {
+    "pace": 40
+   }
+  },
+  {
+   "id": "P10",
+   "name": "Silent entry plus reaction shot",
+   "direction": "peak",
+   "dimensions": [
+    "Emotion↑",
+    "Curiosity↑"
+   ],
+   "moment_types": [
+    "silent_entry_reaction"
+   ],
+   "rule": "If a character enters (or sees something) and the script holds on a reaction, Emotion >= 70 and Curiosity >= 65.",
+   "condition": {
+    "reaction_shot": true
+   },
+   "floors": {
+    "emotion": 70,
+    "curiosity": 65
+   }
+  },
+  {
+   "id": "P11",
+   "name": "Cut mid-sentence or mid-reveal at the end",
+   "direction": "peak",
+   "dimensions": [
+    "Curiosity↑"
+   ],
+   "moment_types": [
+    "mid_sentence_cut",
+    "cliffhanger_reveal"
+   ],
+   "rule": "If the last 5s cut before a reveal completes, Curiosity >= 85.",
+   "condition": {
+    "position": "last5",
+    "cut_mid_reveal": true
+   },
+   "floors": {
+    "curiosity": 85
+   }
+  },
+  {
+   "id": "P12",
+   "name": "Ending that answers every open question",
+   "direction": "dip",
+   "dimensions": [
+    "Curiosity↓"
+   ],
+   "moment_types": [
+    "resolved_ending"
+   ],
+   "rule": "If no question is left open in the last 5s, Curiosity <= 40.",
+   "condition": {
+    "position": "last5",
+    "open_loops_max": 0
+   },
+   "caps": {
+    "curiosity": 40
+   }
+  },
+  {
+   "id": "P13",
+   "name": "Small talk or pleasantries mid-episode",
+   "direction": "dip",
+   "dimensions": [
+    "Pace↓",
+    "Conflict↓"
+   ],
+   "moment_types": [
+    "small_talk"
+   ],
+   "rule": "If a beat after 0:03 is a greeting or small talk, Pace <= 30 and Conflict <= 25.",
+   "condition": {
+    "position": "after3",
+    "keywords": [
+     "GREETING"
+    ],
+    "stakes_max": 0
+   },
+   "caps": {
+    "pace": 30,
+    "conflict": 25
+   }
+  },
+  {
+   "id": "P14",
+   "name": "Shouting without escalation (repeated argument)",
+   "direction": "dip",
+   "dimensions": [
+    "Pace↓"
+   ],
+   "moment_types": [
+    "repeated_argument"
+   ],
+   "rule": "If characters shout but nothing new is said (no new info, stakes <= 0), Pace <= 45.",
+   "condition": {
+    "shouting": true,
+    "new_info": false,
+    "stakes_max": 0
+   },
+   "caps": {
+    "pace": 45
+   }
+  },
+  {
+   "id": "P15",
+   "name": "Threat or ultimatum with a deadline",
+   "direction": "peak",
+   "dimensions": [
+    "Conflict↑",
+    "Curiosity↑"
+   ],
+   "moment_types": [
+    "threat_ultimatum"
+   ],
+   "rule": "If a character issues a threat or deadline, Conflict >= 75 and Curiosity >= 65.",
+   "condition": {
+    "regex": "or else|by tomorrow|you have (one|two|\\d+) (day|hour|minute)|last chance|threat|warn|varna|nahi to"
+   },
+   "floors": {
+    "conflict": 75,
+    "curiosity": 65
+   }
+  },
+  {
+   "id": "P16",
+   "name": "Unclear who is speaking or acting",
+   "direction": "dip",
+   "dimensions": [
+    "Clarity↓"
+   ],
+   "moment_types": [
+    "unclear_crosscut"
+   ],
+   "rule": "If a dialogue beat has no identifiable speaker, Clarity <= 40.",
+   "condition": {
+    "type_in": [
+     "dialogue"
+    ],
+    "speaker_missing": true
+   },
+   "caps": {
+    "clarity": 40
+   }
+  },
+  {
+   "id": "P17",
+   "name": "Long action description with no visible change",
+   "direction": "dip",
+   "dimensions": [
+    "Pace↓"
+   ],
+   "moment_types": [
+    "montage",
+    "establishing_shot"
+   ],
+   "rule": "If an action beat runs >= 4s and gives no new information, Pace <= 40.",
+   "condition": {
+    "type_in": [
+     "action"
+    ],
+    "min_duration": 4,
+    "new_info": false
+   },
+   "caps": {
+    "pace": 40
+   }
+  },
+  {
+   "id": "P18",
+   "name": "Audio-carried hook (conflict said out loud in 0-3s)",
+   "direction": "peak",
+   "dimensions": [
+    "Clarity↑",
+    "Hook↑"
+   ],
+   "moment_types": [
+    "public_humiliation",
+    "threat_ultimatum",
+    "slap_confrontation"
+   ],
+   "rule": "If the conflict is spoken in the first 3s (works in half-watching mode), Clarity >= 80 and Hook >= 70.",
+   "condition": {
+    "position": "first3",
+    "type_in": [
+     "dialogue",
+     "vo"
+    ],
+    "keywords": [
+     "CONFLICT"
+    ]
+   },
+   "floors": {
+    "clarity": 80,
+    "hook": 70
+   }
+  },
+  {
+   "id": "P19",
+   "name": "Rapid back-and-forth with rising stakes",
+   "direction": "peak",
+   "dimensions": [
+    "Pace↑"
+   ],
+   "moment_types": [
+    "rapid_exchange",
+    "slap_confrontation"
+   ],
+   "rule": "If a beat is <= 3s and raises stakes, Pace >= 75.",
+   "condition": {
+    "max_duration": 3,
+    "stakes_min": 1
+   },
+   "floors": {
+    "pace": 75
+   }
+  },
+  {
+   "id": "P20",
+   "name": "Resolution sag (an answer with no new question)",
+   "direction": "dip",
+   "dimensions": [
+    "Curiosity↓"
+   ],
+   "moment_types": [
+    "resolved_ending",
+    "monologue_exposition"
+   ],
+   "rule": "If a beat answers an open question and opens none, Curiosity <= 45.",
+   "condition": {
+    "closes_question": true,
+    "opens_question": false
+   },
+   "caps": {
+    "curiosity": 45
+   }
+  },
+  {
+   "id": "P21",
+   "name": "Dramatic irony: the viewer knows the hidden identity, the bully doesn't",
+   "direction": "peak",
+   "dimensions": [
+    "Curiosity↑",
+    "Emotion↑"
+   ],
+   "moment_types": [
+    "disguised_status"
+   ],
+   "rule": "If a beat shows (or states) that a mistreated character is secretly powerful while others still look down on them, Curiosity >= 70.",
+   "condition": {
+    "regex": "secretly|disguis|undercover|nobody knows|no one knows|real identity|hiding (his|her) identity|asli pehchaan|kisi ko nahi pata"
+   },
+   "floors": {
+    "curiosity": 70
+   }
+  },
+  {
+   "id": "P22",
+   "name": "Near-reveal interrupted (identity almost exposed, then cut away)",
+   "direction": "peak",
+   "dimensions": [
+    "Curiosity↑"
+   ],
+   "moment_types": [
+    "near_reveal",
+    "mid_sentence_cut"
+   ],
+   "rule": "If a beat is about to expose the hidden identity and is interrupted (phone rings, someone enters, cut), Curiosity >= 75.",
+   "condition": {
+    "regex": "almost|about to (say|tell|reveal)|before (he|she|they) can|phone rings|interrupt|stops mid|—\\s*$"
+   },
+   "floors": {
+    "curiosity": 75
+   }
+  },
+  {
+   "id": "P23",
+   "name": "Payback beat: the humiliator is forced to regret it",
+   "direction": "peak",
+   "dimensions": [
+    "Emotion↑",
+    "Conflict↑"
+   ],
+   "moment_types": [
+    "payback"
+   ],
+   "rule": "If the person who humiliated the hero is made to apologise, beg or face consequences, Emotion >= 70 and Conflict >= 70 (rewrites keep it non-violent).",
+   "condition": {
+    "regex": "regret|kneel|beg|apolog|you'?ll pay|bows? (down|to)|fired|evicted|maafi|pachtaoge|sorry,? sir"
+   },
+   "floors": {
+    "emotion": 70,
+    "conflict": 70
+   }
+  },
+  {
+   "id": "P24",
+   "name": "Status-symbol reveal (black card, convoy, staff bowing, 'Sir')",
+   "direction": "peak",
+   "dimensions": [
+    "Curiosity↑",
+    "Hook↑"
+   ],
+   "moment_types": [
+    "status_symbol_reveal",
+    "identity_reveal"
+   ],
+   "rule": "If a visible status symbol hints at the hidden identity, Curiosity >= 70.",
+   "condition": {
+    "regex": "black card|convoy|bodyguard|helicopter|chairman|\\bceo\\b|owner of|malik|staff bow|everyone bows|calls (him|her) sir"
+   },
+   "floors": {
+    "curiosity": 70
+   }
+  },
+  {
+   "id": "P25",
+   "name": "Villain gloating with no new threat",
+   "direction": "dip",
+   "dimensions": [
+    "Pace↓",
+    "Curiosity↓"
+   ],
+   "moment_types": [
+    "villain_monologue",
+    "repeated_argument"
+   ],
+   "rule": "If the antagonist keeps insulting the hero for >8s without a new threat or turn (no new info, stakes <= 0), Pace <= 40 and Curiosity <= 45.",
+   "condition": {
+    "type_in": [
+     "dialogue"
+    ],
+    "min_run": 8,
+    "new_info": false,
+    "stakes_max": 0
+   },
+   "caps": {
+    "pace": 40,
+    "curiosity": 45
+   }
+  }
+ ]
+}

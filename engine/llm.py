@@ -1,0 +1,205 @@
+"""Thin, failure-tolerant LLM layer.
+
+Every call returns parsed JSON or raises LLMError. Callers always have an offline
+fallback, so the demo keeps working if a key is missing, the network drops or a
+model is renamed.
+
+Claude: JSON-schema structured outputs (output_config.format), then forced tool use,
+then "JSON in text" — whichever the installed SDK / model accepts.
+Gemini: response_mime_type=application/json (+ JSON schema when supported).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import time
+
+try:  # streamlit secrets are optional (CLI / tests run without them)
+    import streamlit as st
+except Exception:  # pragma: no cover
+    st = None
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+_local = threading.local()
+
+
+def set_session_keys(keys: dict | None) -> None:
+    """Keys typed into the sidebar live only in this browser session's script thread (never in os.environ)."""
+    _local.keys = {k: v for k, v in (keys or {}).items() if v}
+
+
+def _secret(name: str, default: str = "") -> str:
+    val = getattr(_local, "keys", {}).get(name, "") or os.environ.get(name, "")
+    if not val and st is not None:
+        try:
+            val = st.secrets.get(name, "")  # type: ignore[attr-defined]
+        except Exception:
+            val = ""
+    return (val or default).strip()
+
+
+def config() -> dict:
+    return {
+        "anthropic_key": _secret("ANTHROPIC_API_KEY"),
+        "claude_model": _secret("CLAUDE_MODEL", "claude-sonnet-5-5"),
+        "claude_fast_model": _secret("CLAUDE_FAST_MODEL", "claude-haiku-5-5"),
+        "gemini_key": _secret("GEMINI_API_KEY") or _secret("GOOGLE_API_KEY"),
+        "gemini_model": _secret("GEMINI_MODEL", "gemini-2.5-flash"),
+    }
+
+
+def available_providers() -> dict:
+    c = config()
+    return {
+        "claude": bool(c["anthropic_key"]),
+        "claude_fast": bool(c["anthropic_key"]),
+        "gemini": bool(c["gemini_key"]),
+    }
+
+
+def _extract_json(text: str) -> dict:
+    text = (text or "").strip()
+    text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.M).strip()
+    try:
+        return json.loads(text)
+    except Exception:
+        m = re.search(r"\{.*\}", text, re.S)
+        if m:
+            return json.loads(m.group(0))
+        raise
+
+
+# --------------------------------------------------------------------------- Claude
+def _claude_client():
+    import anthropic  # local import keeps offline mode light
+
+    key = config()["anthropic_key"]
+    if not key:
+        raise LLMError("No ANTHROPIC_API_KEY set")
+    return anthropic.Anthropic(api_key=key, timeout=90.0, max_retries=1)
+
+
+def _claude_call(model: str, system: str, user: str, schema: dict, name: str,
+                 max_tokens: int, temperature: float | None) -> dict:
+    client = _claude_client()
+    base = dict(model=model, max_tokens=max_tokens, system=system,
+                messages=[{"role": "user", "content": user}])
+    if temperature is not None:
+        base["temperature"] = temperature
+    errors = []
+
+    # 1) structured outputs
+    try:
+        try:
+            r = client.messages.create(**base, output_config={"format": {"type": "json_schema", "schema": schema}})
+        except TypeError:
+            r = client.messages.create(**base, extra_body={"output_config": {"format": {"type": "json_schema", "schema": schema}}})
+        if getattr(r, "stop_reason", "") == "max_tokens":
+            raise LLMError("Response hit max_tokens")
+        txt = "".join(getattr(b, "text", "") for b in r.content)
+        return _extract_json(txt)
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"structured: {e}")
+        if any(k in str(e).lower() for k in ("401", "authentication", "invalid x-api-key", "permission")):
+            raise LLMError(f"Claude auth failed: {str(e)[:160]}")
+        if "temperature" in str(e).lower() and temperature is not None:
+            return _claude_call(model, system, user, schema, name, max_tokens, None)
+
+    # 2) forced tool use
+    try:
+        r = client.messages.create(
+            **base,
+            tools=[{"name": name, "description": f"Return the {name} result.", "input_schema": schema}],
+            tool_choice={"type": "tool", "name": name},
+        )
+        for b in r.content:
+            if getattr(b, "type", "") == "tool_use":
+                return dict(b.input)
+        raise LLMError("No tool_use block")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"tool: {e}")
+
+    # 3) plain JSON in text
+    try:
+        r = client.messages.create(**{**base, "messages": [{"role": "user", "content": user + "\n\nReturn ONLY valid JSON matching this schema:\n" + json.dumps(schema)}]})
+        txt = "".join(getattr(b, "text", "") for b in r.content)
+        return _extract_json(txt)
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"text: {e}")
+    raise LLMError(" | ".join(errors)[:600])
+
+
+# --------------------------------------------------------------------------- Gemini
+def _strip_for_gemini(schema):
+    if isinstance(schema, dict):
+        return {k: _strip_for_gemini(v) for k, v in schema.items() if k not in ("additionalProperties",)}
+    if isinstance(schema, list):
+        return [_strip_for_gemini(x) for x in schema]
+    return schema
+
+
+def _gemini_call(system: str, user: str, schema: dict) -> dict:
+    c = config()
+    if not c["gemini_key"]:
+        raise LLMError("No GEMINI_API_KEY set")
+    from google import genai
+    from google.genai import types
+
+    client = genai.Client(api_key=c["gemini_key"])
+    errors = []
+    for use_schema in ("json_schema", "schema", None):
+        try:
+            kwargs = dict(system_instruction=system, temperature=0, response_mime_type="application/json")
+            if use_schema == "json_schema":
+                kwargs["response_json_schema"] = schema
+            elif use_schema == "schema":
+                kwargs["response_schema"] = _strip_for_gemini(schema)
+            prompt = user if use_schema else user + "\n\nReturn ONLY JSON matching:\n" + json.dumps(schema)
+            r = client.models.generate_content(model=c["gemini_model"], contents=prompt,
+                                               config=types.GenerateContentConfig(**kwargs))
+            return _extract_json(r.text)
+        except Exception as e:  # noqa: BLE001
+            errors.append(str(e)[:200])
+    raise LLMError("Gemini: " + " | ".join(errors))
+
+
+# --------------------------------------------------------------------------- public
+def call_json(provider: str, system: str, user: str, schema: dict, name: str = "result",
+              max_tokens: int = 8000) -> dict:
+    c = config()
+    t0 = time.time()
+    if provider == "claude":
+        out = _claude_call(c["claude_model"], system, user, schema, name, max_tokens, 0.0)
+    elif provider == "claude_fast":
+        out = _claude_call(c["claude_fast_model"], system, user, schema, name, max_tokens, 0.0)
+    elif provider == "gemini":
+        out = _gemini_call(system, user, schema)
+    else:
+        raise LLMError(f"Unknown provider {provider}")
+    out["_latency_s"] = round(time.time() - t0, 1)
+    return out
+
+
+def chat(system: str, messages: list[dict], max_tokens: int = 900) -> str:
+    """Free-text chat (Script Doctor). Claude first, Gemini second."""
+    c = config()
+    if c["anthropic_key"]:
+        client = _claude_client()
+        r = client.messages.create(model=c["claude_model"], max_tokens=max_tokens, system=system, messages=messages)
+        return "".join(getattr(b, "text", "") for b in r.content)
+    if c["gemini_key"]:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=c["gemini_key"])
+        convo = "\n\n".join(f"{m['role'].upper()}: {m['content']}" for m in messages)
+        r = client.models.generate_content(model=c["gemini_model"], contents=convo,
+                                           config=types.GenerateContentConfig(system_instruction=system))
+        return r.text
+    raise LLMError("No LLM key configured")

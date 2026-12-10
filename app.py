@@ -1,0 +1,783 @@
+"""Swipe Predictor — find the exact second viewers will swipe away, before the episode is made.
+
+Run:  streamlit run app.py
+Works with no API key (offline rule judge); add ANTHROPIC_API_KEY / GEMINI_API_KEY for the AI judges.
+"""
+from __future__ import annotations
+
+import html
+import json
+import statistics
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+import streamlit.components.v1 as components
+
+from engine import aggregate, extras, library, llm, parse, pipeline, score, timing
+from engine.aggregate import DIM_LABEL, DIMS
+from engine.timing import fmt_ts
+from ui import charts
+from ui.player import player_html
+from ui.theme import THEMES, css, score_color
+
+ROOT = Path(__file__).resolve().parent
+SAMPLES = {
+    "🕶️ Hidden identity & revenge (library trope)": "05_hidden_identity_revenge.txt",
+    "💪 Strong draft": "01_strong_english.txt",
+    "🐢 Weak draft (slow exposition)": "02_weak_english.txt",
+    "🇮🇳 Hinglish episode": "03_hinglish.txt",
+}
+DISCLAIMER = "Attention scores are AI estimates, not real audience data for this script."
+
+st.set_page_config(page_title="Swipe Predictor · for Magicroll", page_icon="🎬", layout="wide",
+                   initial_sidebar_state="expanded")
+
+# ----------------------------------------------------------------------------- state
+ss = st.session_state
+for k, v in {"theme": "Night", "result": None, "before": None, "fixes": None, "cache": {}, "chat": [],
+             "keys": {}, "lib_df": None, "sel_sec": None, "script": "", "auto_run": False, "ab": None,
+             "series": None, "bt": None, "tuned": None, "overrides": {}, "level3": False}.items():
+    if k not in ss:
+        ss[k] = v
+llm.set_session_keys(ss["keys"])
+
+
+def read_sample(name: str) -> str:
+    return (ROOT / "samples" / name).read_text(encoding="utf-8")
+
+
+def load_sample(fname: str):
+    ss["script"] = read_sample(fname)
+    ss["auto_run"] = True
+
+
+def use_script_from(key: str):
+    ss["script"] = ss.get(key, "")
+    ss["auto_run"] = True
+
+
+def load_result(r: dict):
+    ss.update(result=r, before=None, fixes=None, level3=False)
+    ss["script"] = r["meta"].get("script", "")
+
+
+@st.cache_data(show_spinner=False)
+def _default_obs():
+    return library.load_observations()
+
+
+def get_library() -> pipeline.Library:
+    df = ss["lib_df"] if ss["lib_df"] is not None else _default_obs()
+    return pipeline.Library(df)
+
+
+# ----------------------------------------------------------------------------- sidebar
+with st.sidebar:
+    st.markdown("### 🎬 Swipe Predictor")
+    st.caption("Pre-render swipe check for micro-drama scripts · built for Magicroll AI's script-to-video flow")
+    ss["theme"] = st.segmented_control("Theme", ["Night", "Paper"], default=ss["theme"], key="theme_ctl") or ss["theme"]
+    prov = llm.available_providers()
+    chips = "".join(f'<span class="sp-chip {"on" if prov[p] else "off"}">{"●" if prov[p] else "○"} {lbl}</span>'
+                    for p, lbl in (("claude", "Claude"), ("gemini", "Gemini")))
+    st.markdown(chips + ('<span class="sp-chip acc">● Rule judge</span>'), unsafe_allow_html=True)
+    if not (prov["claude"] or prov["gemini"]):
+        st.info("Offline mode: the rule judge scores everything. Add a key below for the AI judges.", icon="🔌")
+
+    with st.expander("🔑 API keys (this session only)", expanded=not (prov["claude"] or prov["gemini"])):
+        k1 = st.text_input("ANTHROPIC_API_KEY", type="password", value=ss["keys"].get("ANTHROPIC_API_KEY", ""))
+        k2 = st.text_input("GEMINI_API_KEY", type="password", value=ss["keys"].get("GEMINI_API_KEY", ""))
+        if st.button("Use these keys", width="stretch"):
+            ss["keys"] = {"ANTHROPIC_API_KEY": k1.strip(), "GEMINI_API_KEY": k2.strip()}
+            llm.set_session_keys(ss["keys"])
+            ss["cache"] = {}
+            st.rerun()
+        st.caption("Kept in memory for this browser tab only. Never written to disk. Prefer Streamlit secrets for the deployed app.")
+
+    defaults = pipeline.settings_default()
+    judge_opts = [j for j in ("claude", "gemini", "claude_fast") if prov.get(j)] + ["rules"]
+    judges = st.multiselect("Judges (ensemble → confidence band)", judge_opts, default=defaults["judges"],
+                            help="Median of the judges is the score; their min–max is the shaded band.")
+    timing_mode = st.radio("Timing", ["syllable", "brief"], horizontal=True,
+                           format_func=lambda m: "Syllables (4/s, Indic-aware)" if m == "syllable" else "Brief (2.5 words/s)")
+    settings = {**defaults, "judges": judges or ["rules"], "timing_mode": timing_mode,
+                "params": ss["tuned"] or dict(aggregate.DEFAULT_PARAMS)}
+
+    st.markdown("---")
+    lv1 = ss["result"] is not None
+    lv2 = lv1
+    lv3 = ss["level3"]
+    st.markdown('<div class="sp-level">' + "".join(
+        f'<span class="{"done" if ok else ""}">{n}<br>{lbl}</span>' for n, lbl, ok in
+        (("Lv1", "Read", lv1), ("Lv2", "Predict", lv2), ("Lv3", "Fix", lv3))) + "</div>", unsafe_allow_html=True)
+    st.markdown("---")
+    st.caption("🔒 Scripts stay in this session's memory (SHA-256 cache). Nothing is stored server-side. "
+               "Library data: hand-noted Most Replayed + official YouTube Data API comments (no names kept).")
+
+t = THEMES[ss["theme"]]
+st.markdown(css(t), unsafe_allow_html=True)
+lib = get_library()
+
+# ----------------------------------------------------------------------------- hero
+st.markdown(f"""
+<div class="sp-hero">
+  <h1>Find the exact second viewers will swipe away, <span style="color:{t['accent']}">before you render it.</span></h1>
+  <div class="tag">Paste a 1–2 minute micro-drama script → second-by-second attention heatmap, the top drop-offs with reasons
+  backed by real-video patterns, and rewrites that fix them. Built to sit inside Magicroll's script step, before render credits are spent.</div>
+  <div style="margin-top:10px">
+    <span class="sp-chip acc">Hook · Conflict · Curiosity · Emotion · Pace · Clarity</span>
+    <span class="sp-chip">Library: hidden identity &amp; revenge · {lib.stats['videos_total']} videos · {len(lib.patterns)} patterns</span>
+    <span class="sp-chip">AI reads · code does the maths</span>
+  </div>
+</div>
+<div class="sp-disclaimer">⚠️ <span><b>{DISCLAIMER}</b> Scores are predictions, not facts. Most Replayed measures rewatching on long-form video,
+not swiping, so library peaks mean "high interest" and dips mean "relatively low interest".</span></div>
+""", unsafe_allow_html=True)
+if lib.stats["demo"]:
+    st.markdown('<div class="sp-demo">🧪 <b>Demo reference library loaded</b> (synthetic rows, IDs start with DEMO-). '
+                'Replace <code>data/library_observations.csv</code> with your hand-logged sheet before judging, '
+                'or upload it in the Library tab.</div>', unsafe_allow_html=True)
+
+
+# ----------------------------------------------------------------------------- run helpers
+def run_analysis(script: str):
+    key = pipeline.script_hash(script, settings)
+    if key in ss["cache"]:
+        res = ss["cache"][key]
+        st.toast("Loaded from cache (same script + settings → same numbers)", icon="♻️")
+    else:
+        with st.status("Reading the script like a viewer would…", expanded=True) as status:
+            labels = {"parse": "① Parsed into beats", "time": "② Built the timeline", "score": "③④ Retrieved patterns & scored every beat",
+                      "aggregate": "⑤ Computed attention, hazard and survival"}
+
+            def prog(step, msg):
+                status.write(f"**{labels.get(step, step)}** — {msg}")
+            res = pipeline.analyze(script, lib, settings, progress=prog)
+            status.update(label=f"Done in {res['elapsed_s']}s · run {res['meta']['hash']}", state="complete", expanded=False)
+        ss["cache"][key] = res
+    if settings["params"] != aggregate.DEFAULT_PARAMS:
+        res = pipeline.reaggregate(res, lib, settings["params"])
+    ss.update(result=res, before=None, fixes=None, sel_sec=None, overrides={}, level3=False, chat=[])
+    if res["scores"]["errors"]:
+        st.warning("Some judges failed and were skipped: " + "; ".join(f"{k}: {v[:120]}" for k, v in res["scores"]["errors"].items()))
+    if res["meta"].get("parser_error"):
+        st.warning(f"AI parser unavailable, used the offline parser. ({res['meta']['parser_error'][:150]})")
+
+
+def kpi_cards(res, before=None):
+    h = res["agg"]["headline"]
+    hb = before["agg"]["headline"] if before else None
+
+    def card(label, val, sub, pct, key):
+        delta = ""
+        if hb is not None:
+            d = val - hb[key]
+            if abs(d) >= 0.05:
+                delta = f'<span class="{"sp-delta-up" if d > 0 else "sp-delta-down"}">{"▲" if d > 0 else "▼"} {abs(d):.1f}</span>'
+        col = score_color(pct, t)
+        return (f'<div class="sp-kpi"><div class="ring" style="background: conic-gradient({col} {pct * 3.6}deg, {t["panel2"]} 0)"></div>'
+                f'<div class="lbl">{label}</div><div class="val">{val:.0f}{"%" if key == "completion" else ""} {delta}</div>'
+                f'<div class="sub">{sub}</div></div>')
+    band = f"judges {h['retention_lo']:.0f}–{h['retention_hi']:.0f}" if "retention_lo" in h else "100 × mean % still watching"
+    html = '<div class="sp-kpis">' + card("Retention Score", h["retention"], band, h["retention"], "retention") \
+        + card("Predicted completion", h["completion"], "still watching at the last second", h["completion"], "completion") \
+        + card("Hook Score", h["hook"], "mean attention, 0–3s", h["hook"], "hook") \
+        + card("Cliffhanger Score", h["cliffhanger"], "last 5s", h["cliffhanger"], "cliffhanger")
+    up = h["unlock_p"] * 100
+    d = ""
+    if hb is not None and abs(h["unlock_p"] - hb["unlock_p"]) > 0.001:
+        dd = (h["unlock_p"] - hb["unlock_p"]) * 100
+        d = f'<span class="{"sp-delta-up" if dd > 0 else "sp-delta-down"}">{"▲" if dd > 0 else "▼"} {abs(dd):.0f}</span>'
+    html += (f'<div class="sp-kpi"><div class="ring" style="background: conic-gradient({score_color(up, t)} {up * 3.6}deg, {t["panel2"]} 0)"></div>'
+             f'<div class="lbl">Unlock prediction</div><div class="val">{h["unlock_band"]} {d}</div>'
+             f'<div class="sub">p = {h["unlock_p"]:.2f} · heuristic</div></div></div>')
+    st.markdown(html, unsafe_allow_html=True)
+
+
+def badge(v):
+    return f'<span class="sp-score" style="background:{score_color(v, t)}">{v:.0f}</span>'
+
+
+# ----------------------------------------------------------------------------- input
+c1, c2 = st.columns([2.2, 1])
+with c2:
+    st.markdown("#### Try a sample")
+    for lbl, fn in SAMPLES.items():
+        st.button(lbl, on_click=load_sample, args=(fn,), width="stretch", key=f"s_{fn}")
+    up = st.file_uploader("…or upload a .txt script", type=["txt", "md", "fountain"], label_visibility="visible")
+    if up is not None:
+        ss["_upload_txt"] = up.getvalue().decode("utf-8", errors="ignore")
+        st.button("Load uploaded script", width="stretch", on_click=use_script_from, args=("_upload_txt",))
+    with st.expander("✍️ Script format tips"):
+        st.markdown("`NAME: line` for dialogue · `NAME (V.O.): line` for phone/voice-over · `[action]` for scene directions · "
+                    "`(beat)` for a pause · `(shouting)` inside a line · `[3s]` to force a beat length · `[CUT TO BLACK.]` to end mid-reveal. "
+                    "Hindi (Devanagari), Hinglish and English all work.")
+with c1:
+    st.text_area("Paste one episode (dialogue + scene directions)", key="script", height=290,
+                 placeholder="[Rooftop party. VIKRAM tips a tray of desserts at Meera's feet.]\nVIKRAM: This is what you hire when you pay peanuts.\n…")
+    b1, b2, b3 = st.columns([1.4, 1, 1])
+    go_btn = b1.button("🔮 Predict swipes", type="primary", width="stretch", disabled=not ss["script"].strip())
+    words = timing.count_words(ss["script"])
+    b2.metric("Words", words)
+    b3.metric("Est. length", fmt_ts(sum(timing.beat_duration(b, timing_mode)[0] for b in parse.parse_offline(ss["script"])["beats"])) if words else "0:00")
+
+if (go_btn or ss["auto_run"]) and ss["script"].strip():
+    ss["auto_run"] = False
+    run_analysis(ss["script"])
+
+res = ss["result"]
+
+if res:
+    st.markdown(f"### {res['meta'].get('title') or 'Episode'} "
+                f"<span class='sp-chip'>{res['meta'].get('language')}</span>"
+                f"<span class='sp-chip'>{len(res['beats'])} beats · {fmt_ts(res['agg']['duration'])}</span>"
+                f"<span class='sp-chip'>judges: {', '.join(res['scores']['judges_used'])}</span>"
+                f"<span class='sp-chip mono'>run {res['meta'].get('hash')}</span>", unsafe_allow_html=True)
+    kpi_cards(res, ss["before"] if ss["level3"] else None)
+
+tabs = st.tabs(["🎬 Playback & Heatmap", "📉 Drop-offs", "🛠 Fix Lab", "🅰️🅱️ A/B Openings", "📺 Series Scan",
+                "🎛 What-if Tuner", "✍️ Beat Editor", "💬 Script Doctor", "📚 Library", "🧪 Backtest",
+                "💰 Credit Saver", "📦 Export", "ℹ️ How it works"], key="main_tabs", on_change="rerun")
+
+
+def need_result():
+    st.info("Paste a script (or click a sample) and press **Predict swipes** first.", icon="👆")
+
+
+# ============================================================================ 1. playback
+with tabs[0]:
+    if not res:
+        need_result()
+    else:
+        _ph = player_html(res, t)
+        if hasattr(st, "iframe"):
+            st.iframe(_ph, height=660)
+        else:
+            components.html(_ph, height=660, scrolling=False)
+        ev = st.plotly_chart(charts.heat_strip(res, t, selected=ss["sel_sec"]), width="stretch",
+                             on_select="rerun", selection_mode="points", key="strip", config={"displayModeBar": False})
+        try:
+            pts = ev["selection"]["points"]
+        except Exception:  # noqa: BLE001
+            pts = []
+        agg = res["agg"]
+        n = len(agg["A"])
+        if pts:
+            x = int(round(pts[0].get("x", 0)))
+            if x != ss.get("last_pt"):
+                ss["last_pt"] = x
+                ss["sec_slider"] = min(x, n - 1)
+        if ss.get("sec_slider", 0) > n - 1:
+            ss["sec_slider"] = n - 1
+        sec = st.slider("Inspect second (or click the strip)", 0, max(1, n - 1), format="%d s", key="sec_slider")
+        ss["sel_sec"] = sec
+        b = res["beats"][agg["beat_index"][sec]]
+        s = agg["adjusted"][b["id"]]
+        cA, cB = st.columns([1, 1.4])
+        with cA:
+            st.plotly_chart(charts.radar(s, t, {d: s.get(f"{d}_lo", s[d]) for d in DIMS}, {d: s.get(f"{d}_hi", s[d]) for d in DIMS}),
+                            width="stretch", config={"displayModeBar": False})
+        with cB:
+            who = html.escape((b.get("speaker") + ": ") if b.get("speaker") else f"[{b['type']}] ")
+            st.markdown(f"<div class='sp-card'><span class='sp-ts'>{fmt_ts(b['start'])}–{fmt_ts(b['end'])}</span> "
+                        f"&nbsp;beat #{b['id']} · attention {badge(agg['A'][sec])} · "
+                        f"{100 * agg['R'][sec]:.0f}% still watching<h4 style='margin-top:10px'>{who}{html.escape(b['text'])}</h4>"
+                        f"<div style='color:{t['muted']}'>{html.escape(b.get('scene_direction') or '')}</div>"
+                        f"<p style='margin-top:8px'><b>Why:</b> {html.escape(s.get('reason') or '')}</p>"
+                        + "".join(f"<span class='sp-ev'><b>{p}</b> · {lib.evidence.get(p, {}).get('text', '')}</span>" for p in s.get("patterns", []))
+                        + "</div>", unsafe_allow_html=True)
+            with st.expander("🔍 Under the hood for this beat"):
+                st.markdown("**Scores (median of judges, after pattern rules + open-question ledger)**")
+                st.dataframe(pd.DataFrame([{**{DIM_LABEL[d]: int(s[d]) for d in DIMS}}]), hide_index=True, width="stretch")
+                st.markdown(f"Open questions after this beat: **{agg['loops_after'][b['id'] - 1]}** "
+                            f"(Curiosity +{s.get('loop_bonus', 0):.0f}{', resolution sag −5' if s.get('sag') else ''}) · "
+                            f"fatigue F(t) = **{agg['F'][sec]:.2f}** · hazard h(t) = **{agg['h'][sec]:.4f}**/s")
+                if s.get("applied"):
+                    st.markdown("Pattern rules enforced in code: " + " · ".join(f"`{a}`" for a in s["applied"]))
+                st.markdown(f"Timing: `{json.dumps(b.get('timing', {}), ensure_ascii=False)}`")
+                st.markdown("**Each judge's reason**")
+                for j, r in s.get("judge_reasons", {}).items():
+                    st.markdown(f"- **{j}**: {r}")
+                if b.get("question_opened"):
+                    st.markdown("Opens: " + "; ".join(f"`{q['id']}` {q['q']}" for q in b["question_opened"]))
+        st.plotly_chart(charts.dims_grid(res, t), width="stretch", config={"displayModeBar": False})
+        cc1, cc2 = st.columns(2)
+        cc1.plotly_chart(charts.survival(res, t), width="stretch", config={"displayModeBar": False})
+        cc2.plotly_chart(charts.attention_line(res, t), width="stretch", config={"displayModeBar": False})
+        if len(res["scores"]["per_judge"]) > 1:
+            with st.expander("⚖️ How much do the judges agree?"):
+                st.plotly_chart(charts.judges_compare(res, t), width="stretch")
+                st.caption("Each line is one judge. Wide gaps = low confidence; the shaded band on the attention chart is their min–max.")
+
+# ============================================================================ 2. drop-offs
+with tabs[1]:
+    if not res:
+        need_result()
+    else:
+        agg = res["agg"]
+        st.markdown("#### Where viewers are predicted to swipe away")
+        st.caption("A drop-off = a window (after 0:03) where the hazard is >1.5× the episode median or attention falls under 40. "
+                   "Ranked by predicted share of the audience lost inside the window.")
+        if not agg["dropoffs"]:
+            st.success("No window crosses the drop-off threshold. 🎉")
+        for d in agg["dropoffs"]:
+            ex_lines = []
+            for p in d["patterns"]:
+                for e, ln in zip(p.get("examples", []), p.get("lines", [])):
+                    ex_lines.append(f"<li><span class='mono'>{html.escape(e)}</span>: {html.escape(ln)}</li>")
+            st.markdown(
+                f"<div class='sp-card sp-drop'><div style='display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap'>"
+                f"<div><span class='sp-ts'>{d['label']}</span> &nbsp;<b>Drop-off #{d['rank']}</b> · "
+                f"predicted −{d['viewers_lost']:.1f} pts of audience · hazard {d['hazard_vs_median'] or '–'}× median</div>"
+                f"<div>{badge(d['mean_attention'])}</div></div>"
+                f"<h4 style='margin:10px 0 4px 0'>“{html.escape(d['worst_text'][:140])}”</h4>"
+                f"<p><b>Drop-off risk:</b> {', '.join(d['weak_dims'])}. {html.escape(d['reason'] or '')}</p>"
+                + "".join(f"<span class='sp-ev'><b>{p['id']}</b> {p['name']} · {p.get('text', '')}</span>" for p in d["patterns"])
+                + (f"<details style='margin-top:8px'><summary>Real examples from our library</summary><ul>{''.join(ex_lines)}</ul></details>" if ex_lines else "")
+                + "</div>", unsafe_allow_html=True)
+        st.markdown("#### Moment by moment (the brief's format)")
+        rows = []
+        for b in res["beats"]:
+            s = agg["adjusted"][b["id"]]
+            secs = agg["A"][int(b["start"]): max(int(b["start"]) + 1, int(round(b["end"])))]
+            a = statistics.fmean(secs) if secs else agg["A"][min(int(b["start"]), len(agg["A"]) - 1)]
+            verdict = ("Strong hook" if b["start"] < 3 and a >= 70 else "Strong cliffhanger" if b["end"] > agg["duration"] - 5 and a >= 70
+                       else "Drop-off risk" if a < 45 else "Holding" if a >= 60 else "Neutral")
+            rows.append({"Time": f"{fmt_ts(b['start'])}–{fmt_ts(b['end'])}", "Moment": ((b.get("speaker") + ": ") if b.get("speaker") else "") + b["text"],
+                         "Score": round(a), "Verdict": verdict, "Why": s.get("reason", ""), "Patterns": ", ".join(s.get("patterns", []))})
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=420,
+                     column_config={"Score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%d")})
+        top = sorted(rows, key=lambda r: r["Score"], reverse=True)[:3]
+        st.markdown("**Strongest moments:** " + " · ".join(f"`{r['Time']}` {r['Moment'][:50]}… ({r['Score']})" for r in top))
+
+# ============================================================================ 3. fix lab
+with tabs[2]:
+    if not res:
+        need_result()
+    else:
+        st.markdown("#### 🛠 Fix Lab: rewrite only the weak moments, then re-score")
+        st.caption("Targets: each top drop-off, plus the opening if Hook < 60 and the ending if Cliffhanger < 60. "
+                   "Rewrites are original, pass a safety check, and change nothing until you accept them.")
+        base = ss["before"] if (ss["level3"] and ss["before"]) else res
+        fa, fb = st.columns([1, 2])
+        if fa.button("✨ Generate fixes", type="primary", width="stretch"):
+            with st.spinner("Rewriting the weak beats…"):
+                ss["fixes"] = pipeline.propose_fixes(base, settings)
+            if not ss["fixes"]:
+                st.success("Nothing to fix: no drop-offs and the hook and cliffhanger are both 60+.")
+        if base["meta"].get("rewrite_error"):
+            fb.warning(f"AI rewriter unavailable, used offline templates. ({base['meta']['rewrite_error'][:120]})")
+        accepted = []
+        for i, f in enumerate(ss["fixes"] or []):
+            with st.container(border=True):
+                h1, h2 = st.columns([3, 1])
+                safe = f.get("safety", {}).get("ok", True)
+                h1.markdown(f"**{f['label']}** · <span class='sp-chip acc'>{f['technique']}</span> "
+                            f"<span class='sp-chip {'on' if safe else 'off'}'>{'✓ safety & originality' if safe else '⚠ needs review'}</span> "
+                            f"<span class='sp-chip'>{f.get('source')}</span>", unsafe_allow_html=True)
+                take = h2.toggle("Accept", value=safe, key=f"acc_{i}_{f['target_id']}")
+                o, nw = st.columns(2)
+                o.markdown("**Before**")
+                for bb in [x for x in base["beats"] if x["id"] in f["beat_ids"]]:
+                    o.markdown(f"<div class='sp-oldline'>{html.escape(((bb.get('speaker') + ': ') if bb.get('speaker') else '') + bb['text'])}</div>", unsafe_allow_html=True)
+                nw.markdown("**After**")
+                for nb in f["new_beats"]:
+                    nw.markdown(f"<div class='sp-new'>{html.escape(((nb.get('speaker') + ': ') if nb.get('speaker') else '🎬 ') + nb['text'])}"
+                                f"{(' <i>' + html.escape(nb['scene_direction']) + '</i>') if nb.get('scene_direction') else ''}</div>", unsafe_allow_html=True)
+                st.caption(f"Why: {f['why']}" + (f" · Issues: {'; '.join(f['safety']['issues'])}" if f.get("safety", {}).get("issues") else ""))
+                if take:
+                    accepted.append(f)
+        if ss["fixes"]:
+            if st.button(f"✅ Apply {len(accepted)} accepted fix(es) & re-score", type="primary", disabled=not accepted):
+                with st.spinner("Re-timing and re-scoring the patched script…"):
+                    after = pipeline.apply_fixes(base, accepted, lib, settings)
+                ss.update(before=base, result=after, level3=True)
+                if after["agg"]["headline"]["retention"] > base["agg"]["headline"]["retention"]:
+                    st.balloons()
+                st.rerun()
+        if ss["level3"] and ss["before"]:
+            bef, aft = ss["before"], res
+            st.markdown("#### Before → after (predicted)")
+            cmp = aggregate.compare(bef["agg"], aft["agg"])
+            cols = st.columns(5)
+            for col, (k, lbl) in zip(cols, [("retention", "Retention"), ("completion", "Completion %"), ("hook", "Hook"),
+                                             ("cliffhanger", "Cliffhanger"), ("unlock_p", "Unlock p")]):
+                v = cmp[k]
+                fmt = "{:.2f}" if k == "unlock_p" else "{:.0f}"
+                col.metric(lbl, fmt.format(v["after"]), (("+" if v["delta"] >= 0 else "") + fmt.format(v["delta"])))
+            g1, g2 = st.columns(2)
+            g1.plotly_chart(charts.survival(aft, t, compare=bef, title="% still watching: before vs after"), width="stretch")
+            g2.plotly_chart(charts.attention_line(aft, t, compare=bef, band=False, title="Attention: before vs after"), width="stretch")
+            st.plotly_chart(charts.heat_strip(bef, t, height=120, title="Before"), width="stretch", key="hs_before")
+            st.plotly_chart(charts.heat_strip(aft, t, height=120, title="After"), width="stretch", key="hs_after")
+            st.markdown("**Patched script** (edit freely, then re-analyse)")
+            edited = st.text_area("patched", value=aft["meta"].get("script", ""), height=220, label_visibility="collapsed", key="patched_txt")
+            p1, p2 = st.columns(2)
+            p1.button("📝 Use this as my main script", on_click=use_script_from, args=("patched_txt",))
+            if p2.button("↩️ Undo fixes"):
+                ss.update(result=bef, before=None, level3=False, fixes=None)
+                st.rerun()
+
+# ============================================================================ 4. A/B
+with tabs[3]:
+    st.markdown("#### 🅰️🅱️ A/B test two openings (0–5s)")
+    st.caption("Both openings are scored in front of the same episode body. The higher Hook Score wins; ties go to attention over 0–5s. "
+               "Fits Magicroll's 'Multi-Hook Retention Testing', with a measured winner instead of just more variants.")
+    weak_lines = read_sample("02_weak_english.txt").splitlines()
+    strong_lines = read_sample("01_strong_english.txt").splitlines()
+    a1, a2 = st.columns(2)
+    op_a = a1.text_area("Opening A", "\n".join(weak_lines[2:5]), height=150, key="ab_a")
+    op_b = a2.text_area("Opening B", "\n".join(strong_lines[2:5]), height=150, key="ab_b")
+    use_rest = st.checkbox("Put both in front of my current script's body (else score the openings alone)", value=bool(ss["script"].strip()))
+    rest = ""
+    if use_rest and ss["script"].strip():
+        rest = "\n".join(ss["script"].splitlines()[5:])
+    if st.button("⚔️ Run the A/B test", type="primary"):
+        with st.spinner("Scoring both openings…"):
+            ss["ab"] = pipeline.ab_openings(op_a, op_b, rest, lib, settings)
+    ab = ss["ab"]
+    if ab:
+        w, l = ab["winner"], ("B" if ab["winner"] == "A" else "A")
+        wa, la = ab[w], ab[l]
+        b1_, b2_ = wa["result"]["beats"][0], la["result"]["beats"][0]
+        s1, s2 = wa["result"]["agg"]["adjusted"][b1_["id"]], la["result"]["agg"]["adjusted"][b2_["id"]]
+        diffs = sorted(DIMS, key=lambda d: s1[d] - s2[d], reverse=True)[:2]
+        st.markdown(f"<div class='sp-win'>🏆 <b>Opening {w} wins</b>: Hook {wa['hook']:.0f} vs {la['hook']:.0f} · "
+                    f"attention over 0–5s {wa['first5']:.0f} vs {la['first5']:.0f} · still watching at 0:05: "
+                    f"{wa['r5']:.0f}% vs {la['r5']:.0f}%.<br>Biggest edges: "
+                    + ", ".join(f"{DIM_LABEL[d]} {s1[d]:.0f} vs {s2[d]:.0f}" for d in diffs)
+                    + f". <i>{html.escape(s1.get('reason', ''))}</i></div>", unsafe_allow_html=True)
+        g1, g2 = st.columns(2)
+        g1.plotly_chart(charts.gauge(ab["A"]["hook"], t, "Hook Score · A"), width="stretch", key="ga")
+        g2.plotly_chart(charts.gauge(ab["B"]["hook"], t, "Hook Score · B"), width="stretch", key="gb")
+        import plotly.graph_objects as go
+        fig = go.Figure()
+        for k, col in (("A", t["series_before"]), ("B", t["series_after"])):
+            A = ab[k]["result"]["agg"]["A"][:12]
+            fig.add_trace(go.Scatter(x=list(range(len(A))), y=A, name=f"Opening {k}", line=dict(color=col, width=3)))
+        charts._layout(fig, t, 280, "Attention, first 12 seconds")
+        fig.update_yaxes(range=[0, 100])
+        st.plotly_chart(fig, width="stretch")
+
+# ============================================================================ 5. series
+with tabs[4]:
+    st.markdown("#### 📺 Series scan: name the weakest episode")
+    st.caption("Separate episodes with a line like `=== EPISODE 2 ===`. If you set where the paywall sits, we flag a weak episode right before it.")
+    series_txt = st.text_area("Episodes", read_sample("04_series_3_episodes.txt"), height=240, key="series_txt")
+    s1c, s2c = st.columns([1, 1])
+    paywall = s1c.number_input("Paywall starts after episode", min_value=0, max_value=200, value=2,
+                               help="0 = no paywall. Many apps keep roughly the first 8–13 episodes free; this demo uses 2.")
+    if s2c.button("🔍 Scan the series", type="primary", width="stretch"):
+        bar = st.progress(0.0)
+        ss["series"] = pipeline.batch_scan(series_txt, lib, settings, paywall_after=paywall or None,
+                                           progress=lambda i, n, nm: bar.progress(i / n, text=f"Scored {nm}"))
+        bar.empty()
+    sr = ss["series"]
+    if sr and sr["rows"]:
+        wk = sr["weakest"]
+        st.markdown(f"<div class='sp-card sp-drop'>📉 <b>Weakest: {wk['name']}</b> · retention {wk['retention']:.0f}, "
+                    f"cliffhanger {wk['cliffhanger']:.0f}, unlock p {wk['unlock_p']:.2f}"
+                    + (f"<br>🔒 <b>{sr['paywall_flag']}</b>" if sr["paywall_flag"] else "") + "</div>", unsafe_allow_html=True)
+        st.plotly_chart(charts.series_bars(sr["rows"], t, paywall=paywall + 1 if paywall else None), width="stretch")
+        st.dataframe(pd.DataFrame([{k: r[k] for k in ("name", "retention", "completion", "hook", "cliffhanger", "unlock_p")} for r in sr["rows"]]),
+                     hide_index=True, width="stretch")
+        pick = st.selectbox("Open an episode", [r["name"] for r in sr["rows"]])
+        row = next(r for r in sr["rows"] if r["name"] == pick)
+        st.plotly_chart(charts.heat_strip(row["result"], t, height=130, title=f"{pick}: attention"), width="stretch", key="series_strip")
+        st.button(f"Load {pick} into the main analyser", on_click=load_result, args=(row["result"],))
+
+# ============================================================================ 6. tuner
+with tabs[5]:
+    if not res:
+        need_result()
+    else:
+        st.markdown("#### 🎛 What-if tuner: move the model's assumptions, watch the curve react")
+        st.caption("No AI call happens here. These are the priors in our formulas; the backtest is where they should be tuned. "
+                   "Weights are re-normalised to sum to 1.")
+        p = dict(settings["params"])
+        cw = st.columns(6)
+        for col, k in zip(cw, ["w_curiosity", "w_conflict", "w_emotion", "w_pace", "w_clarity", "w_hook"]):
+            p[k] = col.slider(k.replace("w_", "").title(), 0.0, 0.5, float(p[k]), 0.01, key=f"tw_{k}")
+        cz = st.columns(5)
+        p["h0"] = cz[0].slider("h₀ base hazard /s", 0.004, 0.03, float(p["h0"]), 0.001, format="%.3f")
+        p["open_mult"] = cz[1].slider("Opening ×", 1.0, 5.0, float(p["open_mult"]), 0.5)
+        p["fatigue_window"] = cz[2].slider("Fatigue window (s)", 4.0, 30.0, float(p["fatigue_window"]), 1.0)
+        p["loop_bonus"] = cz[3].slider("Curiosity per open question", 0.0, 10.0, float(p["loop_bonus"]), 1.0)
+        p["dropoff_ratio"] = cz[4].slider("Drop-off threshold × median", 1.1, 3.0, float(p["dropoff_ratio"]), 0.1)
+        tuned = pipeline.reaggregate(res, lib, p)
+        default = pipeline.reaggregate(res, lib, aggregate.DEFAULT_PARAMS)
+        m = st.columns(4)
+        for col, k in zip(m, ["retention", "completion", "hook", "cliffhanger"]):
+            col.metric(k.title(), f"{tuned['agg']['headline'][k]:.0f}", f"{tuned['agg']['headline'][k] - default['agg']['headline'][k]:+.1f} vs default")
+        st.plotly_chart(charts.survival(tuned, t, compare=default, title="Default priors (dashed) vs your settings"), width="stretch")
+        x1, x2 = st.columns(2)
+        if x1.button("📌 Use these settings for all analyses"):
+            ss["tuned"] = p
+            ss["result"] = tuned
+            st.rerun()
+        if x2.button("↺ Reset to default priors"):
+            ss["tuned"] = None
+            for k in list(ss.keys()):
+                if str(k).startswith("tw_"):
+                    del ss[k]
+            ss["result"] = default
+            st.rerun()
+
+# ============================================================================ 7. beat editor
+with tabs[6]:
+    if not res:
+        need_result()
+    else:
+        st.markdown("#### ✍️ Beat editor: the writer has the final say")
+        st.caption("Override any score (instant: maths only) or edit a line's text and re-score it with the judges. "
+                   "Overrides are marked in the export so nobody mistakes them for model output.")
+        agg = res["agg"]
+        df = pd.DataFrame([{"#": b["id"], "time": f"{fmt_ts(b['start'])}–{fmt_ts(b['end'])}", "speaker": b.get("speaker", ""),
+                            "type": b["type"], "text": b["text"],
+                            **{DIM_LABEL[d]: int(res["scores"]["merged"][b["id"]][d]) for d in DIMS},
+                            "patterns": ", ".join(agg["adjusted"][b["id"]].get("patterns", []))} for b in res["beats"]])
+        ed = st.data_editor(df, hide_index=True, width="stretch", height=460, key="beat_ed",
+                            disabled=["#", "time", "patterns"],
+                            column_config={DIM_LABEL[d]: st.column_config.NumberColumn(min_value=0, max_value=100, step=1) for d in DIMS}
+                            | {"type": st.column_config.SelectboxColumn(options=["dialogue", "action", "pause", "vo"]),
+                               "text": st.column_config.TextColumn(width="large")})
+        e1, e2 = st.columns(2)
+        if e1.button("⚡ Apply score overrides (maths only)"):
+            ov = {}
+            for _, r in ed.iterrows():
+                bid = int(r["#"])
+                for d in DIMS:
+                    if int(r[DIM_LABEL[d]]) != int(res["scores"]["merged"][bid][d]):
+                        ov.setdefault(bid, {})[d] = int(r[DIM_LABEL[d]])
+            if ov:
+                ss["result"] = pipeline.apply_overrides(res, lib, ov)
+                ss["overrides"] = ov
+                st.toast(f"Applied overrides on {len(ov)} beat(s)", icon="✍️")
+                st.rerun()
+            else:
+                st.info("No score changed.")
+        if e2.button("🔁 Re-score edited text with the judges"):
+            new_raw = []
+            for _, r in ed.iterrows():
+                orig = next(b for b in res["beats"] if b["id"] == int(r["#"]))
+                nb = {k: v for k, v in orig.items() if k not in ("start", "end", "duration", "timing")}
+                nb.update(text=str(r["text"]), speaker=str(r["speaker"] or ""), type=str(r["type"]))
+                new_raw.append(nb)
+            with st.spinner("Re-scoring…"):
+                ss["result"] = pipeline.analyze_beats(new_raw, lib, settings, dict(res["meta"]))
+            st.rerun()
+        if ss["overrides"]:
+            st.caption("Active overrides: " + json.dumps(ss["overrides"]))
+
+# ============================================================================ 8. doctor
+with tabs[7]:
+    if not res:
+        need_result()
+    else:
+        st.markdown("#### 💬 Script Doctor: ask anything about this episode")
+        st.caption("Answers cite beats, timestamps and pattern IDs from this analysis. Works offline with canned explanations; "
+                   "with a key it becomes a full conversation (English, Hindi or Hinglish).")
+        chips = ["Why do viewers leave at the worst drop-off?", "How do I make the hook stronger?",
+                 f"What happens at {fmt_ts(res['agg']['dropoffs'][0]['start']) if res['agg']['dropoffs'] else '0:10'}?",
+                 "Rewrite the ending as a sharper cliffhanger", "Explain the unlock prediction"]
+        cols = st.columns(len(chips))
+        clicked = None
+        for col, ch in zip(cols, chips):
+            if col.button(ch, key=f"chip_{ch}", width="stretch"):
+                clicked = ch
+        box = st.container(height=380)
+        for m in ss["chat"]:
+            box.chat_message(m["role"], avatar="🎬" if m["role"] == "assistant" else "✍️").markdown(m["content"])
+        q = st.chat_input("Ask the Script Doctor…") or clicked
+        if q:
+            ss["chat"].append({"role": "user", "content": q})
+            box.chat_message("user", avatar="✍️").markdown(q)
+            with box.chat_message("assistant", avatar="🎬"):
+                with st.spinner("Thinking…"):
+                    ans, src = extras.doctor_reply(res, ss["chat"][:-1], q, lib.evidence)
+                st.markdown(ans)
+                if src == "offline":
+                    st.caption("offline answer")
+            ss["chat"].append({"role": "assistant", "content": ans})
+        if ss["chat"] and st.button("🧹 Clear chat"):
+            ss["chat"] = []
+            st.rerun()
+
+# ============================================================================ 9. library
+with tabs[8]:
+    st.markdown("#### 📚 Reference library: hidden identity & revenge micro-dramas")
+    st.caption("One trope, several apps and languages: app full-movie uploads (English), Indian micro-drama compilations (Hindi), "
+               "Hinglish web series, twist short films, and Tamil/Telugu versions. Same plot type everywhere makes the patterns sharper "
+               "and lets us compare how the same reveal lands across languages.")
+    stt = lib.stats
+    m = st.columns(5)
+    m[0].metric("Videos", stt["videos_total"])
+    m[1].metric("Used for patterns", stt["videos_train"])
+    m[2].metric("Held out (backtest)", stt["videos_held_out"])
+    m[3].metric("Moments logged", stt["moments"])
+    m[4].metric("Patterns", len(lib.patterns))
+    st.caption("Method: hover each video's Most Replayed graph by hand (about 20 readings + top 3 peaks + 2 dips), watch 15s at each, write one line "
+               "in our own words, tag the moment type, count across videos. Timestamped comments come from the official YouTube Data API "
+               "(commentThreads.list); author names and channel IDs are dropped at ingestion. No scraping, no transcripts, no scores from views or likes.")
+    u1, u2 = st.columns([2, 1])
+    upl = u1.file_uploader("Upload your sheet export (CSV, same columns as the template)", type=["csv"], key="lib_up")
+    if upl is not None:
+        try:
+            ss["lib_df"] = library.load_observations(upl)
+            st.success(f"Loaded {len(ss['lib_df'])} moments for this session.")
+            st.rerun()
+        except Exception as e:  # noqa: BLE001
+            st.error(f"Could not read that CSV: {e}")
+    u2.download_button("⬇️ Sheet template (CSV)", (ROOT / "data" / "library_template.csv").read_bytes(), "library_template.csv",
+                       width="stretch")
+    if ss["lib_df"] is not None and u2.button("Back to the bundled library", width="stretch"):
+        ss["lib_df"] = None
+        st.rerun()
+    st.plotly_chart(charts.moment_types_chart(lib.df, t), width="stretch")
+    st.markdown("##### Patterns the scorer must follow")
+    q = st.text_input("Filter patterns", placeholder="e.g. exposition, hook, P07")
+    pc = st.columns(2)
+    shown = [p for p in lib.patterns if not q or q.lower() in json.dumps(p).lower()]
+    for i, p in enumerate(shown):
+        ev = lib.evidence[p["id"]]
+        pct = 100 * ev["x"] / ev["n"] if ev["n"] else 0
+        col = t["high"] if p["direction"] == "peak" else t["low"]
+        pc[i % 2].markdown(
+            f"<div class='sp-card'><b>{p['id']}</b> <span class='sp-chip' style='border-color:{col}'>"
+            f"{'▲ peak' if p['direction'] == 'peak' else '▼ dip'}</span> {' '.join(p['dimensions'])}"
+            f"<h4 style='margin:6px 0'>{p['name']}</h4><div class='sp-bar'><i style='width:{pct}%;background:{col}'></i></div>"
+            f"<div style='font-size:.85rem;margin-top:4px'>{ev['text']}"
+            + (f" · e.g. {', '.join(ev['examples'])}" if ev["examples"] else "")
+            + (f" · median {ev['comments_at_moments']:.0f} timestamp comments here vs {ev['comments_median_peaks']:.0f} at peaks" if ev["comments_at_moments"] is not None else "")
+            + f"</div><div style='font-size:.82rem;color:{t['muted']};margin-top:6px'>Rule: {p['rule']}</div></div>", unsafe_allow_html=True)
+    with st.expander("🗂 All logged moments"):
+        st.dataframe(lib.df, hide_index=True, width="stretch")
+
+# ============================================================================ 10. backtest
+with tabs[9]:
+    st.markdown("#### 🧪 Backtest: does the scorer agree with real replay curves?")
+    st.caption("For each held-out video: 20 one-line segment descriptions in our own words (one per 5% of runtime) and the 20 Most Replayed "
+               "readings we noted by hand. The tool scores the lines blind; we report Spearman rank correlation ρ with n. "
+               "Small sample, eyeballed readings, replays not swipes, so the result is directional.")
+    real_path = ROOT / "data" / "backtest_real.json"
+    bundled = real_path if real_path.exists() else ROOT / "data" / "backtest_demo.json"
+    up_bt = st.file_uploader("Upload backtest JSON (same shape as data/backtest_demo.json)", type=["json"], key="bt_up")
+    bt_data = json.load(up_bt) if up_bt is not None else json.loads(bundled.read_text(encoding="utf-8"))
+    if up_bt is None and not real_path.exists():
+        st.markdown('<div class="sp-demo">🧪 Showing the <b>synthetic demo</b> backtest. Save your 3 real held-out videos as '
+                    '<code>data/backtest_real.json</code> (or upload them here) for the real ρ.</div>', unsafe_allow_html=True)
+
+    def score_lines(lines):
+        raw = parse.parse_offline("\n".join(f"[{ln.strip()}]" for ln in lines))["beats"]
+        while len(raw) < len(lines):
+            raw.append({**raw[-1], "id": len(raw) + 1})
+        raw = raw[: len(lines)]
+        for b in raw:
+            b["duration_override"] = 3.0
+        beats = timing.build_timeline(raw)
+        sc = score.score_beats(beats, lib.patterns, lib.evidence, lib.fewshot, settings["judges"])
+        adj, _ = aggregate.adjusted_scores(beats, sc["merged"], aggregate.DEFAULT_PARAMS)
+        return [aggregate._attention(adj[b["id"]], aggregate.DEFAULT_PARAMS, 10) for b in beats]
+
+    if st.button("▶️ Run backtest", type="primary"):
+        with st.spinner("Scoring held-out segments blind…"):
+            ss["bt"] = extras.backtest_segments(bt_data["videos"], score_lines)
+    bt = ss["bt"]
+    if bt:
+        m = st.columns(4)
+        m[0].metric("Pooled Spearman ρ", f"{bt['rho']:+.2f}")
+        m[1].metric("n (segments)", bt["n"])
+        m[2].metric("Videos", len(bt["per_video"]))
+        m[3].metric("Permutation p", f"{bt['p_value']:.3f}" if bt["p_value"] is not None else "–")
+        verdict = ("directional agreement" if bt["rho"] >= 0.3 else "weak agreement" if bt["rho"] > 0 else "no agreement: revisit rubric and patterns")
+        st.markdown(f"<div class='sp-card'>On {len(bt['per_video'])} held-out videos, predicted attention ranks moments with "
+                    f"<b>ρ = {bt['rho']:+.2f}</b> (n = {bt['n']}) against hand-noted Most Replayed curves: <b>{verdict}</b>. "
+                    "Caveats: small n, eyeballed readings, Most Replayed measures rewatching on long-form video, not swiping.</div>",
+                    unsafe_allow_html=True)
+        st.plotly_chart(charts.backtest_scatter(bt, t), width="stretch")
+        for v in bt["per_video"]:
+            st.plotly_chart(charts.backtest_lines(v, t), width="stretch", key=f"btl_{v['video_id']}")
+        st.download_button("⬇️ Backtest table (CSV, paste into Sheets)",
+                           pd.DataFrame([{"video": v["video_id"], "segment": i + 1, "description": d, "predicted": round(p, 1), "observed": o}
+                                         for v in bt["per_video"] for i, (d, p, o) in enumerate(zip(v["segments"], v["pred"], v["obs"]))]).to_csv(index=False),
+                           "backtest.csv")
+        st.caption("Check in Sheets: =CORREL(RANK(predicted range), RANK(observed range)).")
+
+# ============================================================================ 11. credits
+with tabs[10]:
+    st.markdown("#### 💰 Credit Saver: what a pre-render check is worth")
+    st.caption("Uses Magicroll's public pricing (24 credits = 1 finished minute; Spark $23/month for 200 credits; Flow $39 for 350). "
+               "The share of episodes you'd otherwise re-render is your assumption, so this is illustrative, not a forecast.")
+    k1, k2, k3, k4 = st.columns(4)
+    dur = k1.number_input("Episode length (s)", 30, 300, int(res["agg"]["duration"]) if res else 90)
+    eps = k2.number_input("Episodes per season", 1, 200, 80)
+    plan = k3.selectbox("Plan", ["Spark ($23 / 200 cr)", "Flow ($39 / 350 cr)", "Custom"])
+    share = k4.slider("Episodes re-rendered after a weak first cut", 0, 100, 30, 5, format="%d%%")
+    price, credits = (23.0, 200) if plan.startswith("Spark") else (39.0, 350) if plan.startswith("Flow") else (30.0, 250)
+    if plan == "Custom":
+        cc1, cc2 = st.columns(2)
+        price = cc1.number_input("Price per month ($)", 1.0, 5000.0, 30.0)
+        credits = cc2.number_input("Credits per month", 10, 100000, 250)
+    cr = extras.credit_calc(dur, eps, price, credits, 24, share / 100)
+    m = st.columns(4)
+    m[0].metric("Credits per episode", f"{cr['episode_credits']:.0f}")
+    m[1].metric("Render cost per episode", f"${cr['episode_cost']:.2f}")
+    m[2].metric("Season render cost", f"${cr['season_cost']:,.0f}")
+    m[3].metric("Re-renders avoided", f"${cr['saved_cost']:,.0f}", f"{cr['saved_credits']:,.0f} credits")
+    st.markdown("<div class='sp-card'>💡 <b>GTM wedge:</b> free swipe check on the first 3 episodes of a series (the ones used in ads), paid batch "
+                "scans for the full season. Distribution: embedded in Magicroll's Magic Agent between <i>“get a script”</i> and "
+                "<i>“approve the voiceover”</i>, so a weak beat is fixed before credits are spent. Buyers: AI micro-drama studios, Indian "
+                "micro-drama apps and Magicroll's media-house customers.</div>", unsafe_allow_html=True)
+
+# ============================================================================ 12. export
+with tabs[11]:
+    if not res:
+        need_result()
+    else:
+        st.markdown("#### 📦 Export")
+        cmpd = aggregate.compare(ss["before"]["agg"], res["agg"]) if (ss["level3"] and ss["before"]) else None
+        md = extras.report_markdown(res, lib.evidence, ss["fixes"], cmpd)
+        e = st.columns(4)
+        e[0].download_button("📝 Writer's report (.md)", md, f"swipe_report_{res['meta'].get('hash')}.md", width="stretch")
+        per_sec = pd.DataFrame({"second": res["agg"]["seconds"], "attention": res["agg"]["A"], "attention_lo": res["agg"]["A_lo"],
+                                "attention_hi": res["agg"]["A_hi"], "fatigue": res["agg"]["F"], "hazard": res["agg"]["h"],
+                                "still_watching": res["agg"]["R"], "open_questions": res["agg"]["open_loops"],
+                                "beat": [res["beats"][i]["id"] for i in res["agg"]["beat_index"]]})
+        e[1].download_button("📈 Per-second curve (.csv)", per_sec.to_csv(index=False), "per_second.csv", width="stretch")
+        e[2].download_button("🧱 Beats + scores (.json)", json.dumps({"meta": {k: v for k, v in res["meta"].items() if k != "script"},
+                                                                    "overrides": ss["overrides"], "beats": res["beats"],
+                                                                    "scores": res["agg"]["adjusted"]}, default=str, ensure_ascii=False, indent=1),
+                             "beats_scores.json", width="stretch")
+        e[3].download_button("🎞 Beat sheet for a video agent (concept)", extras.magic_agent_beatsheet(res), "beatsheet.json",
+                             width="stretch")
+        with st.expander("Preview the report"):
+            st.markdown(md)
+
+# ============================================================================ 13. how
+with tabs[12]:
+    st.markdown("#### ℹ️ How the score is made")
+    st.graphviz_chart(f"""
+digraph G {{ rankdir=LR; bgcolor="transparent"; node [shape=box style="rounded,filled" fontname="Inter" fontsize=11
+  fillcolor="{t['panel2']}" color="{t['border']}" fontcolor="{t['text']}"]; edge [color="{t['muted']}"];
+  S [label="Script paste\\n(EN / HI / Hinglish)"]; P [label="① PARSE (LLM)\\nbeats JSON"]; T [label="② TIME (code)\\n4 syll/s + allowances"];
+  R [label="③ RETRIEVE\\npatterns + x of N"]; J [label="④ SCORE\\nLLM judges + rule judge\\npattern caps/floors in code"];
+  A [label="⑤ AGGREGATE (code)\\nA(t) → h(t) → R(t)"]; F [label="⑥ FIX (LLM)\\nrewrite flagged beats\\n+ safety pass"];
+  O [label="⑦ OUTPUT\\nheatmap · drop-offs · scores"]; W [label="Writer decides\\naccept / override" fillcolor="{t['accent']}" fontcolor="white"];
+  L [label="Reference library\\n(hand-noted Most Replayed\\n+ API comments)" shape=cylinder];
+  S->P->T->J->A->O->W; L->R->J; O->F->T; W->F [style=dashed]; }}""")
+    st.markdown("**Attention per second** (code)")
+    st.latex(r"A(t)=0.25\,Cur+0.20\,Conf+0.20\,Emo+0.15\,Pace+0.10\,Clar+0.10\,Hook \qquad (t<3s:\;0.6\,Hook+0.4\,A)")
+    st.latex(r"F(t)=\min\!\left(1,\tfrac{\text{since\_new}(t)}{12}\right)\quad Cur \mathrel{+}= \min(15,\,5\cdot\text{open\_loops})\;(-5 \text{ if a question closes and none opens})")
+    st.latex(r"h(t)=h_0\,e^{-(A(t)-50)/25}\,(1+F(t))\;(\times3\text{ for }t<3s),\quad R(t)=\prod_{s\le t}\big(1-h(s)\big)")
+    st.latex(r"\text{Cliff}=0.4\,Cur+0.3\,\text{Open}_{norm}+0.2\,Emo+0.1\,\text{Cut};\quad \text{Unlock}=\sigma(-4+0.05\,\text{Cliff}+0.03\,\text{Ret})")
+    st.markdown("**Rubric anchors (LLM judges)**")
+    st.markdown(score.RUBRIC)
+    st.markdown("""
+**Honesty and compliance**
+- Constants (h₀ = 0.012/s, weights, 12s fatigue, ×3 opening) are **priors**, tuned only against the backtest.
+- Most Replayed is read **by hand**: there's no API for it and scraping breaks the rules. No third-party transcripts; every library line is our own paraphrase.
+- YouTube Data API is used for two things only: `videos.list` (is it long-form and official?) and `commentThreads.list` (timestamped comments, text and date only; author fields dropped). No scores from views or likes.
+- Scripts are never stored server-side (in-memory hash cache). Rewrites are original, ban stereotypes, explicit content and glorified violence, and pass a second safety check.
+- Changes vs the original plan: (1) drop-offs exclude 0–3s, because the ×3 opening hazard would always flag it, and also catch absolute attention < 40, so a uniformly weak script still shows its worst windows; (2) judges score Curiosity for the beat itself and code adds the open-question bonus, so it isn't counted twice; (3) pattern caps/floors are enforced in code after every judge.
+""")
+    st.markdown(f"<div class='sp-disclaimer'>⚠️ <b>{DISCLAIMER}</b></div>", unsafe_allow_html=True)
