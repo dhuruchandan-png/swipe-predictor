@@ -253,5 +253,5 @@ $('#ytGo').onclick=async()=>{const b=$('#ytGo');busy(b,true,'Searching YouTubeâ€
       try{const c=(await api({action:'yt_comments',video_id:id})).yt;$('#ytCom').innerHTML=`<div class="card"><b>${esc(c.title)}</b><div class="small mut">${c.comments_with_timestamps} comments mention a timestamp. Peaks here corroborate Most Replayed, which you still read by hand on the video.</div><div id="ytc"></div></div>`;
         if(c.timestamps.length)Plotly.newPlot('ytc',[{x:c.timestamps.map(t=>t.ts),y:c.timestamps.map(t=>t.mentions),type:'bar',marker:{color:C.acc}}],{...lay('Most-mentioned timestamps',260),xaxis:{type:'category'}},cfg);
       }catch(er){fail(er)}finally{e.target.disabled=false}}}catch(e){fail(e)}finally{busy(b,false)}};
-if(location.hash==='#demo')setTimeout(()=>$('#demo').click(),300);
+if(location.hash==='#demo'){const w=setInterval(()=>{if(SAMPLES.weak){clearInterval(w);$('#demo').click()}},200)}   // wait for the samples to load
 </script></body></html>
