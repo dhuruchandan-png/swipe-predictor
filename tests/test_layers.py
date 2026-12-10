@@ -315,3 +315,11 @@ def test_layers_off_leaves_the_base_maths_untouched():
     a = run("01_strong_english.txt", **off)
     assert "panel" not in a and a["meta"].get("genre") is None
     assert {k: a["agg"]["params"][k] for k in aggregate.DEFAULT_PARAMS} == aggregate.DEFAULT_PARAMS
+
+
+def test_fast_demo_makes_no_ai_calls_for_the_extra_layers(monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("an extra layer called the model in fast mode")
+    monkeypatch.setattr(layer_core.llm, "call_json", boom)
+    res = pipeline.analyze(case("01_strong_english.txt"), LIB, {**SET, "layer_llm": "gemini", "layers": {"FAST_DEMO": True}})
+    assert res["panel"]["mode"] == "rules" and all(s["ok"] for s in res["layers"].values())

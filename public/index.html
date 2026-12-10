@@ -118,7 +118,7 @@ $('#tabs').onclick=e=>e.target.dataset.k&&show(e.target.dataset.k);show('start')
 // ---- api
 async function api(body){const r=await fetch('/api/index',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const j=await r.json().catch(()=>({error:'The server returned something unreadable.'}));if(!r.ok)throw new Error(j.error||'Request failed');return j}
-function busy(btn,on,txt){btn.disabled=on;if(on){btn.dataset.t=btn.innerHTML;btn.innerHTML='<span class="spin"></span>'+txt}else btn.innerHTML=btn.dataset.t}
+function busy(btn,on,txt){btn.disabled=on;clearInterval(btn._tm);if(on){btn.dataset.t=btn.innerHTML;const t0=Date.now();const set=()=>btn.innerHTML='<span class="spin"></span>'+txt+' '+Math.floor((Date.now()-t0)/1000)+'s';set();btn._tm=setInterval(set,1000)}else btn.innerHTML=btn.dataset.t}
 const fail=e=>{$('#err').innerHTML=`<div class="err">⚠️ ${esc(e.message)}</div>`};
 $('#script').oninput=()=>{const n=($('#script').value.match(/\S+/g)||[]).length;$('#count').textContent=n?n+' words':''};
 

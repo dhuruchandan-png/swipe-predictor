@@ -61,7 +61,7 @@ def analyze_beats(beats_raw: list[dict], lib: Library, settings: dict, meta: dic
     if not beats_raw:
         raise ValueError("No dialogue or action found. Paste an episode with speaker lines (NAME: line) or [scene directions].")
     cfg = layer_cfg(settings.get("layers"))
-    prov, tmo = layer_provider(settings), cfg["LAYER_TIMEOUT_SEC"]
+    prov, tmo = (None if cfg["FAST_DEMO"] else layer_provider(settings)), cfg["LAYER_TIMEOUT_SEC"]   # fast mode: AI only reads and judges; the extra layers run in code
     meta = dict(meta or {})
     layers = dict(meta.pop("layers_pre", {}))
     beats = timing.build_timeline(beats_raw, settings.get("timing_mode", "syllable"))

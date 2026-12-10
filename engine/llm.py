@@ -196,9 +196,12 @@ def _gemini_call(system: str, user: str, schema: dict, temperature: float = 0.0)
 
     client = genai.Client(api_key=c["gemini_key"])
     errors = []
-    for use_schema in ("json_schema", "schema", None):
+    attempts = [(s, True) for s in ("json_schema", "schema", None)] + [(s, False) for s in ("json_schema", "schema", None)]
+    for use_schema, think_low in attempts:        # first pass asks for minimal thinking (3-10s -> ~2s per call); if the model rejects that, retry without
         try:
             kwargs = dict(system_instruction=system, temperature=temperature, response_mime_type="application/json")
+            if think_low:
+                kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
             if use_schema == "json_schema":
                 kwargs["response_json_schema"] = schema
             elif use_schema == "schema":
