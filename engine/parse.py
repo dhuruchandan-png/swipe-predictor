@@ -136,7 +136,7 @@ def parse_offline(script: str) -> dict:
     pending_paren = ""
     for ln in lines:
         s = ln.strip()
-        if not s:
+        if not s or not re.search(r"\w", s):  # blank, or only punctuation like "..." or "[]"
             pending_speaker = None
             continue
         if s.lower().startswith(("title:", "# ", "शीर्षक:", "शीर्षक :")):
@@ -184,6 +184,11 @@ def parse_offline(script: str) -> dict:
             continue
         text = s.strip("[]() ")
         raw.append({"type": "action", "text": text, "duration_override": dur})
+
+    # No speaker labels, brackets or sluglines anywhere: the script is bare dialogue, not stage directions.
+    if raw and all(b["type"] == "action" for b in raw) and not re.search(r"[\[\(]|^\s*(INT|EXT)\b", script or "", re.M | re.I):
+        for b in raw:
+            b["type"] = "dialogue"
 
     # split long dialogue into sentence beats
     expanded = []

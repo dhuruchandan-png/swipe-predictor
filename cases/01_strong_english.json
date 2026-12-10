@@ -1,0 +1,25 @@
+{
+ "why": "A tight English cold open with a cliffhanger should score well.",
+ "language": "English",
+ "dropoffs": [
+  1,
+  3
+ ],
+ "ranges": {
+  "retention": [
+   52,
+   72
+  ],
+  "hook": [
+   52,
+   72
+  ],
+  "cliffhanger": [
+   75,
+   95
+  ]
+ },
+ "unlock_band": [
+  "High"
+ ]
+}

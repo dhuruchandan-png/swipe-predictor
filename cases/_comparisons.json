@@ -1,0 +1,37 @@
+[
+ {
+  "higher": "01_strong_english",
+  "lower": "02_weak_english",
+  "metric": "retention",
+  "margin": 15,
+  "why": "Strong draft keeps far more viewers than the slow one."
+ },
+ {
+  "higher": "01_strong_english",
+  "lower": "02_weak_english",
+  "metric": "cliffhanger",
+  "margin": 30,
+  "why": "A real cliffhanger beats a flat ending."
+ },
+ {
+  "higher": "12_cold_open_slap",
+  "lower": "11_long_monologue",
+  "metric": "hook",
+  "margin": 20,
+  "why": "Cold-open humiliation beats a slow monologue opening."
+ },
+ {
+  "higher": "12_cold_open_slap",
+  "lower": "11_long_monologue",
+  "metric": "retention",
+  "margin": 30,
+  "why": "Pace and conflict hold viewers; a monologue does not."
+ },
+ {
+  "higher": "05_hidden_identity_revenge",
+  "lower": "13_resolved_ending",
+  "metric": "cliffhanger",
+  "margin": 30,
+  "why": "Cut mid-reveal beats a happy ending on cliffhanger."
+ }
+]

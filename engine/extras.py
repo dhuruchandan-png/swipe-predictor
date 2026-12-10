@@ -10,6 +10,8 @@ from .aggregate import DIM_LABEL, DIMS
 from .llm import LLMError, chat
 from .timing import fmt_ts
 
+DISCLAIMER = "Attention scores are AI estimates, not real audience data for this script."
+
 
 # --------------------------------------------------------------------------- backtest
 def _rank(xs):
@@ -154,11 +156,28 @@ def credit_calc(duration_s: float, episodes: int, price_per_month: float = 23.0,
 
 
 # --------------------------------------------------------------------------- exports
+def per_second_csv(res: dict) -> str:
+    """One row per second. First line is the disclaimer as a # comment (read with pandas comment='#')."""
+    a = res["agg"]
+    rows = ["second,attention,attention_lo,attention_hi,fatigue,hazard,still_watching,open_questions,beat"]
+    for i, sec in enumerate(a["seconds"]):
+        rows.append(",".join(str(v) for v in (sec, a["A"][i], round(a["A_lo"][i], 2), round(a["A_hi"][i], 2), a["F"][i],
+                                              round(a["h"][i], 5), round(a["R"][i], 5), a["open_loops"][i],
+                                              res["beats"][a["beat_index"][i]]["id"])))
+    return f"# {DISCLAIMER}\n" + "\n".join(rows) + "\n"
+
+
+def beats_scores_json(res: dict, overrides: dict | None = None) -> str:
+    return json.dumps({"disclaimer": DISCLAIMER, "meta": {k: v for k, v in res["meta"].items() if k != "script"},
+                       "overrides": overrides or {}, "beats": res["beats"], "scores": res["agg"]["adjusted"]},
+                      default=str, ensure_ascii=False, indent=1)
+
+
 def report_markdown(res: dict, evidence: dict, fixes: list[dict] | None = None, compare: dict | None = None) -> str:
     agg, beats, meta = res["agg"], res["beats"], res["meta"]
     h = agg["headline"]
     out = [f"# Swipe Predictor report: {meta.get('title') or 'Episode'}",
-           "", "> **Attention scores are AI estimates, not real audience data for this script.**", "",
+           "", f"> **{DISCLAIMER}**", "",
            f"Run ID `{meta.get('hash')}` · language {meta.get('language')} · judges {', '.join(res['scores']['judges_used'])} · "
            f"length {fmt_ts(agg['duration'])}", "", "## Headline (predicted)", "",
            "| Retention | Completion | Hook (0–3s) | Cliffhanger (last 5s) | Unlock |", "|---|---|---|---|---|",
@@ -199,14 +218,13 @@ def magic_agent_beatsheet(res: dict) -> str:
     agg = res["agg"]
     rows = []
     for b in res["beats"]:
-        s = agg["adjusted"][b["id"]]
-        att = round(sum(agg["A"][int(b["start"]):max(int(b["start"]) + 1, int(b["end"]))]) /
-                    max(1, len(agg["A"][int(b["start"]):max(int(b["start"]) + 1, int(b["end"]))])), 1)
+        window = agg["A"][int(b["start"]):max(int(b["start"]) + 1, int(b["end"]))]
+        att = round(sum(window) / max(1, len(window)), 1)
         rows.append({"beat": b["id"], "start_s": b["start"], "end_s": b["end"], "type": b["type"],
                      "speaker": b.get("speaker"), "line": b["text"], "direction": b.get("scene_direction"),
                      "predicted_attention": att, "risk": "high" if att < 45 else "medium" if att < 60 else "low",
                      "shot_note": "hold on reaction close-up" if b.get("reaction_shot") else
                                   ("pattern interrupt: insert B-roll / cut" if att < 45 else "")})
     return json.dumps({"schema": "swipe-predictor.beatsheet/v1", "note": "Concept export, not a live Magicroll integration.",
-                       "title": res["meta"].get("title"), "disclaimer": "AI estimates, not audience data",
+                       "title": res["meta"].get("title"), "disclaimer": DISCLAIMER,
                        "headline": agg["headline"], "beats": rows}, indent=2, ensure_ascii=False)

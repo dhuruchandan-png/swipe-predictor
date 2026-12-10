@@ -1,0 +1,9 @@
+{
+ "why": "Screenplay layout (INT. sluglines, CAPS names on their own line) parses into dialogue and action.",
+ "language": "English",
+ "beats": [
+  8,
+  8
+ ],
+ "length_warning": true
+}

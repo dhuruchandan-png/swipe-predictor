@@ -14,7 +14,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from engine import aggregate, events, extras, library, llm, parse, pipeline, score, timing
+from engine import aggregate, cases, events, extras, library, llm, parse, pipeline, score, timing
 from engine.aggregate import DIM_LABEL, DIMS
 from engine.timing import fmt_ts
 from ui import charts
@@ -28,7 +28,7 @@ SAMPLES = {
     "🐢 Weak draft (slow exposition)": "02_weak_english.txt",
     "🇮🇳 Hinglish episode": "03_hinglish.txt",
 }
-DISCLAIMER = "Attention scores are AI estimates, not real audience data for this script."
+DISCLAIMER = extras.DISCLAIMER
 
 st.set_page_config(page_title="Swipe Predictor · for Magicroll", page_icon="🎬", layout="wide",
                    initial_sidebar_state="expanded")
@@ -126,7 +126,7 @@ st.markdown(f"""
   backed by real-video patterns, and rewrites that fix them. Built to sit inside Magicroll's script step, before render credits are spent.</div>
   <div style="margin-top:10px">
     <span class="sp-chip acc">Hook · Conflict · Curiosity · Emotion · Pace · Clarity</span>
-    <span class="sp-chip">Library: hidden identity &amp; revenge · {lib.stats['videos_total']} videos · {len(lib.patterns)} patterns</span>
+    <span class="sp-chip">Library: hidden identity &amp; revenge · {lib.stats['videos_total']} videos{' (demo)' if lib.stats['demo'] else ''} · {len(lib.patterns)} patterns</span>
     <span class="sp-chip">AI reads · code does the maths</span>
   </div>
 </div>
@@ -152,7 +152,12 @@ def run_analysis(script: str):
 
             def prog(step, msg):
                 status.write(f"**{labels.get(step, step)}** — {msg}")
-            res = pipeline.analyze(script, lib, settings, progress=prog)
+            try:
+                res = pipeline.analyze(script, lib, settings, progress=prog)
+            except ValueError as e:
+                status.update(label="Nothing to analyse", state="error", expanded=False)
+                st.error(str(e), icon="📝")
+                return
             events.log_event("analysis", res["meta"]["hash"], events.analysis_payload(res))
             status.update(label=f"Done in {res['elapsed_s']}s · run {res['meta']['hash']}", state="complete", expanded=False)
         ss["cache"][key] = res
@@ -234,11 +239,13 @@ if res:
                 f"<span class='sp-chip'>{len(res['beats'])} beats · {fmt_ts(res['agg']['duration'])}</span>"
                 f"<span class='sp-chip'>judges: {', '.join(res['scores']['judges_used'])}</span>"
                 f"<span class='sp-chip mono'>run {res['meta'].get('hash')}</span>", unsafe_allow_html=True)
+    for w in res["meta"].get("warnings", []):
+        st.warning(w, icon="📏")
     kpi_cards(res, ss["before"] if ss["level3"] else None)
 
 tabs = st.tabs(["🎬 Playback & Heatmap", "📉 Drop-offs", "🛠 Fix Lab", "🅰️🅱️ A/B Openings", "📺 Series Scan",
                 "🎛 What-if Tuner", "✍️ Beat Editor", "💬 Script Doctor", "📚 Library", "🧪 Backtest",
-                "💰 Credit Saver", "📦 Export", "ℹ️ How it works"], key="main_tabs", on_change="rerun")
+                "💰 Credit Saver", "📦 Export", "✅ Test Lab", "ℹ️ How it works"], key="main_tabs", on_change="rerun")
 
 
 def need_result():
@@ -444,14 +451,11 @@ with tabs[3]:
     if ab:
         w, l = ab["winner"], ("B" if ab["winner"] == "A" else "A")
         wa, la = ab[w], ab[l]
-        b1_, b2_ = wa["result"]["beats"][0], la["result"]["beats"][0]
-        s1, s2 = wa["result"]["agg"]["adjusted"][b1_["id"]], la["result"]["agg"]["adjusted"][b2_["id"]]
-        diffs = sorted(DIMS, key=lambda d: s1[d] - s2[d], reverse=True)[:2]
         st.markdown(f"<div class='sp-win'>🏆 <b>Opening {w} wins</b>: Hook {wa['hook']:.0f} vs {la['hook']:.0f} · "
                     f"attention over 0–5s {wa['first5']:.0f} vs {la['first5']:.0f} · still watching at 0:05: "
                     f"{wa['r5']:.0f}% vs {la['r5']:.0f}%.<br>Biggest edges: "
-                    + ", ".join(f"{DIM_LABEL[d]} {s1[d]:.0f} vs {s2[d]:.0f}" for d in diffs)
-                    + f". <i>{html.escape(s1.get('reason', ''))}</i></div>", unsafe_allow_html=True)
+                    + ", ".join(f"{DIM_LABEL[e['dimension']]} {e['winner']:.0f} vs {e['loser']:.0f}" for e in ab["edges"])
+                    + f". <i>{html.escape(ab['reason'])}</i></div>", unsafe_allow_html=True)
         g1, g2 = st.columns(2)
         g1.plotly_chart(charts.gauge(ab["A"]["hook"], t, "Hook Score · A"), width="stretch", key="ga")
         g2.plotly_chart(charts.gauge(ab["B"]["hook"], t, "Hook Score · B"), width="stretch", key="gb")
@@ -478,6 +482,8 @@ with tabs[4]:
                                            progress=lambda i, n, nm: bar.progress(i / n, text=f"Scored {nm}"))
         bar.empty()
     sr = ss["series"]
+    if sr and sr.get("skipped"):
+        st.warning("Skipped (no dialogue or action found): " + "; ".join(sr["skipped"]), icon="📝")
     if sr and sr["rows"]:
         wk = sr["weakest"]
         st.markdown(f"<div class='sp-card sp-drop'>📉 <b>Weakest: {wk['name']}</b> · retention {wk['retention']:.0f}, "
@@ -746,22 +752,56 @@ with tabs[11]:
         md = extras.report_markdown(res, lib.evidence, ss["fixes"], cmpd)
         e = st.columns(4)
         e[0].download_button("📝 Writer's report (.md)", md, f"swipe_report_{res['meta'].get('hash')}.md", width="stretch")
-        per_sec = pd.DataFrame({"second": res["agg"]["seconds"], "attention": res["agg"]["A"], "attention_lo": res["agg"]["A_lo"],
-                                "attention_hi": res["agg"]["A_hi"], "fatigue": res["agg"]["F"], "hazard": res["agg"]["h"],
-                                "still_watching": res["agg"]["R"], "open_questions": res["agg"]["open_loops"],
-                                "beat": [res["beats"][i]["id"] for i in res["agg"]["beat_index"]]})
-        e[1].download_button("📈 Per-second curve (.csv)", f"# {DISCLAIMER}\n" + per_sec.to_csv(index=False), "per_second.csv", width="stretch")
-        e[2].download_button("🧱 Beats + scores (.json)", json.dumps({"disclaimer": DISCLAIMER, "meta": {k: v for k, v in res["meta"].items() if k != "script"},
-                                                                    "overrides": ss["overrides"], "beats": res["beats"],
-                                                                    "scores": res["agg"]["adjusted"]}, default=str, ensure_ascii=False, indent=1),
-                             "beats_scores.json", width="stretch")
+        e[1].download_button("📈 Per-second curve (.csv)", extras.per_second_csv(res), "per_second.csv", width="stretch")
+        e[2].download_button("🧱 Beats + scores (.json)", extras.beats_scores_json(res, ss["overrides"]), "beats_scores.json", width="stretch")
         e[3].download_button("🎞 Beat sheet for a video agent (concept)", extras.magic_agent_beatsheet(res), "beatsheet.json",
                              width="stretch")
         with st.expander("Preview the report"):
             st.markdown(md)
 
 # ============================================================================ 13. how
+# ============================================================================ 13. test lab
 with tabs[12]:
+    st.markdown("#### ✅ Test Lab: check the tool against scripts whose right answer we know")
+    st.caption("Runs on the offline rule judge so results are identical every time, with no API spend. Every case also gets the universal "
+               "checks (scores in range, reasons present, drop-offs ranked and explained). Add your own below, or drop a `.txt` into `cases/`.")
+    if st.button("▶ Run all cases", type="primary", key="tl_run"):
+        with st.spinner("Running the case library…"):
+            ss["tl"] = cases.run_all(lib)
+    tl = ss.get("tl")
+    if tl:
+        (st.success if tl["passed"] == tl["total"] else st.error)(f"{tl['passed']} of {tl['total']} checks passed")
+        st.dataframe(pd.DataFrame([{"": "✅" if r["status"] == "PASS" else "❌", "case": r["name"], **{k: r["summary"].get(k) for k in (
+            "language", "beats", "seconds", "retention", "hook", "cliffhanger", "unlock_band", "top_dropoff")}, "what it proves": r["why"]}
+            for r in tl["runs"]]), hide_index=True, width="stretch")
+        if tl["comparisons"]:
+            st.markdown("**Head-to-head checks** (one script must beat another)")
+            st.dataframe(pd.DataFrame([{"": "✅" if c["ok"] else "❌", "check": c["check"], "values": c["detail"], "why": c["why"]}
+                                       for c in tl["comparisons"]]), hide_index=True, width="stretch")
+        for r in [r for r in tl["runs"] if r["status"] != "PASS"]:
+            with st.expander(f"❌ {r['name']}: failed checks", expanded=True):
+                for c in r["checks"]:
+                    if not c["ok"]:
+                        st.markdown(f"- {c['check']}  ·  `{c['detail']}`")
+
+    st.divider()
+    st.markdown("##### Add your own case")
+    st.caption("Upload a `.txt` script. Optionally add a `.json` with the same name holding what you expect (see `engine/cases.py` for the format). "
+               "Without it you still get the universal checks, plus a starter expectations file to download and edit.")
+    ups = st.file_uploader("Script (.txt) and optional expectations (.json)", type=["txt", "json"], accept_multiple_files=True, key="tl_up")
+    scripts = {Path(u.name).stem: u.getvalue().decode("utf-8", "replace") for u in ups or [] if u.name.endswith(".txt")}
+    exps = {Path(u.name).stem: json.loads(u.getvalue().decode("utf-8", "replace") or "{}") for u in ups or [] if u.name.endswith(".json")}
+    for name, text in scripts.items():
+        r = cases.run_case({"name": name, "script": text, "expect": exps.get(name, {})}, lib)
+        st.markdown(f"**{'✅' if r['status'] == 'PASS' else '❌'} {name}**" + (f" · {r['summary']['retention']:.0f} retention · hook {r['summary']['hook']:.0f} · "
+                    f"cliffhanger {r['summary']['cliffhanger']:.0f} · unlock {r['summary']['unlock_band']}" if r["summary"] else ""))
+        st.dataframe(pd.DataFrame([{"": "✅" if c["ok"] else "❌", "check": c["check"], "detail": c["detail"]} for c in r["checks"]]),
+                     hide_index=True, width="stretch")
+        st.download_button("⬇️ Starter expectations (.json)", json.dumps(cases.starter_expectations(r["summary"]), indent=1, ensure_ascii=False),
+                           f"{name}.json", key=f"tl_dl_{name}")
+
+# ============================================================================ 14. how
+with tabs[13]:
     st.markdown("#### ℹ️ How the score is made")
     st.graphviz_chart(f"""
 digraph G {{ rankdir=LR; bgcolor="transparent"; node [shape=box style="rounded,filled" fontname="Inter" fontsize=11

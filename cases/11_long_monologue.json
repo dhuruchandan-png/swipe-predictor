@@ -1,0 +1,15 @@
+{
+ "why": "A single speaker explaining for 80+ seconds must trigger the exposition pattern.",
+ "dropoff_patterns_any": [
+  "P07"
+ ],
+ "ranges": {
+  "retention": [
+   17,
+   37
+  ]
+ },
+ "unlock_band": [
+  "Low"
+ ]
+}

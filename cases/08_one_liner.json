@@ -1,0 +1,8 @@
+{
+ "why": "A single line must not crash, and must carry the too-short warning.",
+ "beats": [
+  1,
+  1
+ ],
+ "length_warning": true
+}

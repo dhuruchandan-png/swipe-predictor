@@ -49,6 +49,8 @@ def analyze_beats(beats_raw: list[dict], lib: Library, settings: dict, meta: dic
                   progress=None) -> dict:
     """Steps 2-5 on already-parsed beats (used for re-scoring, edits and rewrites)."""
     t0 = time.time()
+    if not beats_raw:
+        raise ValueError("No dialogue or action found. Paste an episode with speaker lines (NAME: line) or [scene directions].")
     beats = timing.build_timeline(beats_raw, settings.get("timing_mode", "syllable"))
     if progress:
         progress("time", f"{len(beats)} beats on a {beats[-1]['end']:.0f}s clock" if beats else "no beats")
@@ -58,7 +60,23 @@ def analyze_beats(beats_raw: list[dict], lib: Library, settings: dict, meta: dic
     agg = aggregate.run(beats, sc["merged"], sc["per_judge"], settings.get("params"), lib.evidence, lib.patterns)
     if progress:
         progress("aggregate", f"retention {agg['headline']['retention']:.0f}")
-    return {"meta": meta or {}, "beats": beats, "scores": sc, "agg": agg, "elapsed_s": round(time.time() - t0, 1)}
+    meta = dict(meta or {})
+    meta["warnings"] = length_warnings(agg["duration"])
+    return {"meta": meta, "beats": beats, "scores": sc, "agg": agg, "elapsed_s": round(time.time() - t0, 1)}
+
+
+MIN_SECONDS, MAX_SECONDS = 30, 150
+
+
+def length_warnings(duration: float) -> list[str]:
+    """The model is calibrated for 1-2 minute episodes; outside that range Retention is not comparable."""
+    if duration < MIN_SECONDS:
+        return [f"Only {duration:.0f}s long. Micro-drama episodes run 1-2 minutes, and a very short clip loses few viewers by "
+                "construction, so Retention looks inflated. Read the Hook and drop-offs, not the headline."]
+    if duration > MAX_SECONDS:
+        return [f"{duration:.0f}s long. The model is tuned for 1-2 minute episodes, so Retention will read low "
+                "on long scripts. Compare episodes of similar length."]
+    return []
 
 
 def analyze(script: str, lib: Library, settings: dict, progress=None) -> dict:
@@ -133,6 +151,11 @@ def ab_openings(opening_a: str, opening_b: str, rest: str, lib: Library, setting
                     "r5": round(100 * r["agg"]["R"][min(4, len(A) - 1)], 1)}
     win = "A" if (out["A"]["hook"], out["A"]["first5"]) >= (out["B"]["hook"], out["B"]["first5"]) else "B"
     out["winner"] = win
+    lose = "B" if win == "A" else "A"
+    first = {k: out[k]["result"]["agg"]["adjusted"][out[k]["result"]["beats"][0]["id"]] for k in (win, lose)}
+    top = sorted(aggregate.DIMS, key=lambda d: first[win][d] - first[lose][d], reverse=True)[:2]
+    out["edges"] = [{"dimension": d, "winner": first[win][d], "loser": first[lose][d]} for d in top]
+    out["reason"] = first[win].get("reason", "")
     return out
 
 
@@ -154,9 +177,13 @@ def split_episodes(text: str) -> list[tuple[str, str]]:
 
 def batch_scan(text: str, lib: Library, settings: dict, paywall_after: int | None = None, progress=None) -> dict:
     eps = split_episodes(text)
-    rows = []
+    rows, skipped = [], []
     for i, (name, body) in enumerate(eps, 1):
-        r = analyze(body, lib, settings)
+        try:
+            r = analyze(body, lib, settings)
+        except ValueError as e:
+            skipped.append(f"{name}: {e}")
+            continue
         h = r["agg"]["headline"]
         rows.append({"n": i, "name": name, "result": r, **{k: h[k] for k in ("retention", "completion", "hook", "cliffhanger", "unlock_p")}})
         if progress:
@@ -169,4 +196,4 @@ def batch_scan(text: str, lib: Library, settings: dict, paywall_after: int | Non
         gate = rows[paywall_after - 1]
         if gate["cliffhanger"] < 60:
             flag = f"The last free episode ({gate['name']}) has a Cliffhanger Score of {gate['cliffhanger']:.0f}: weak for a paywall gate."
-    return {"rows": rows, "weakest": weakest, "paywall_flag": flag}
+    return {"rows": rows, "weakest": weakest, "paywall_flag": flag, "skipped": skipped}

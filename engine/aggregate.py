@@ -66,6 +66,20 @@ def adjusted_scores(beats: list[dict], merged: dict, p: dict) -> tuple[dict, lis
     return adj, loops_after
 
 
+def hazard_survival(attention: list[float], fatigue: list[float], p: dict) -> tuple[list[float], list[float]]:
+    """h(t) = h0 * exp(-(A-50)/scale) * (1+F), x open_mult in the first 3s, capped at 0.6; R(t) = prod(1-h)."""
+    H, R, surv = [], [], 1.0
+    for sec, (a, f) in enumerate(zip(attention, fatigue, strict=True)):
+        h = p["h0"] * math.exp(-(a - 50.0) / p["hazard_scale"]) * (1.0 + f)
+        if sec < 3:
+            h *= p["open_mult"]
+        h = min(h, 0.6)
+        surv *= 1.0 - h
+        H.append(h)
+        R.append(surv)
+    return H, R
+
+
 def run(beats: list[dict], merged: dict, per_judge: dict | None = None, params: dict | None = None,
         evidence: dict | None = None, patterns: list[dict] | None = None) -> dict:
     p = {**DEFAULT_PARAMS, **(params or {})}
@@ -75,42 +89,32 @@ def run(beats: list[dict], merged: dict, per_judge: dict | None = None, params: 
     idx = per_second_index(beats)
     n = len(idx)
 
-    # new-info anchors for fatigue
-    last_new = 0.0
-    A, F, H, R, loops, lo, hi = [], [], [], [], [], [], []
-    surv = 1.0
-    # per-judge attention for the confidence band
-    judge_adj = {}
-    if per_judge:
-        for j, js in per_judge.items():
-            judge_adj[j], _ = adjusted_scores(beats, js, p)
+    # fatigue clock: start time of the latest beat that carried new information (None until the first one)
+    new_start, latest = [], None
+    for bb in beats:
+        if bb.get("new_info"):
+            latest = bb["start"]
+        new_start.append(latest)
+    F_raw = []
     for sec in range(n):
-        b = beats[idx[sec]]
-        t = sec + 0.5
-        # fatigue: seconds since the start of the latest beat with new info
-        for bb in beats[: idx[sec] + 1]:
-            if bb.get("new_info"):
-                last_new = bb["start"]
-        since = t - last_new if any(bb.get("new_info") for bb in beats[: idx[sec] + 1]) else t
-        f = min(1.0, max(0.0, since / p["fatigue_window"]))
-        a = _attention(adj[b["id"]], p, sec)
-        if judge_adj:
-            vals = [_attention(judge_adj[j][b["id"]], p, sec) for j in judge_adj]
-            lo.append(min(vals))
-            hi.append(max(vals))
-        else:
-            lo.append(a)
-            hi.append(a)
-        h = p["h0"] * math.exp(-(a - 50.0) / p["hazard_scale"]) * (1.0 + f)
-        if sec < 3:
-            h *= p["open_mult"]
-        h = min(h, 0.6)
-        surv *= (1.0 - h)
-        A.append(round(a, 2))
-        F.append(round(f, 3))
-        H.append(h)
-        R.append(surv)
-        loops.append(loops_after[idx[sec]])
+        anchor = new_start[idx[sec]]
+        since = (sec + 0.5) - (anchor if anchor is not None else 0.0)
+        F_raw.append(min(1.0, max(0.0, since / p["fatigue_window"])))
+    judge_adj = {j: adjusted_scores(beats, js, p)[0] for j, js in (per_judge or {}).items()}
+
+    def attention_series(scores: dict) -> list[float]:
+        return [_attention(scores[beats[idx[sec]]["id"]], p, sec) for sec in range(n)]
+
+    A_raw = attention_series(adj)
+    H, R = hazard_survival(A_raw, F_raw, p)
+    judge_series = [attention_series(js) for js in judge_adj.values()]
+    if judge_series:
+        lo = [min(v) for v in zip(*judge_series, strict=True)]
+        hi = [max(v) for v in zip(*judge_series, strict=True)]
+    else:
+        lo = hi = A_raw
+    A, F = [round(a, 2) for a in A_raw], [round(f, 3) for f in F_raw]
+    loops = [loops_after[idx[sec]] for sec in range(n)]
 
     total = beats[-1]["end"]
     retention = 100.0 * statistics.fmean(R)
@@ -133,21 +137,8 @@ def run(beats: list[dict], merged: dict, per_judge: dict | None = None, params: 
 
     # headline band across judges
     band = {}
-    if judge_adj and len(judge_adj) > 1:
-        rets = []
-        for j in judge_adj:
-            sj = 1.0
-            rr = []
-            last_new_j = 0.0
-            for sec in range(n):
-                b = beats[idx[sec]]
-                a = _attention(judge_adj[j][b["id"]], p, sec)
-                h = p["h0"] * math.exp(-(a - 50.0) / p["hazard_scale"]) * (1.0 + F[sec])
-                if sec < 3:
-                    h *= p["open_mult"]
-                sj *= (1 - min(h, 0.6))
-                rr.append(sj)
-            rets.append(100 * statistics.fmean(rr))
+    if len(judge_series) > 1:
+        rets = [100.0 * statistics.fmean(hazard_survival(series, F_raw, p)[1]) for series in judge_series]
         band = {"retention_lo": min(rets), "retention_hi": max(rets)}
 
     return {

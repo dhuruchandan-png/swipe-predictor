@@ -1,0 +1,22 @@
+{
+ "why": "Devanagari script parses, times by aksharas and scores. Scene-setting opening means a modest Hook.",
+ "language": "Hindi",
+ "beats": [
+  12,
+  18
+ ],
+ "dropoffs": [
+  1,
+  3
+ ],
+ "ranges": {
+  "retention": [
+   48,
+   68
+  ],
+  "hook": [
+   30,
+   52
+  ]
+ }
+}

@@ -20,6 +20,7 @@ def player_html(res: dict, t: dict, height: int = 700) -> str:
         "dur": agg["duration"],
         "c": {k: t[k] for k in ("bg", "panel", "panel2", "border", "text", "muted", "accent", "accent2", "low", "mid", "high")},
     }
+    data_json = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")  # keep </script> out of the payload
     return f"""
 <div id="sp-root">
 <style>
@@ -107,7 +108,7 @@ canvas {{ width:100%; height:140px; display:block; }}
 </div>
 </div>
 <script>
-const D = {json.dumps(data, ensure_ascii=False).replace('</', '<\\/')};
+const D = {data_json};
 function esc(x) {{ return String(x).replace(/[&<>"']/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c])); }}
 const C = D.c;
 const n = D.A.length;

@@ -1,0 +1,12 @@
+{
+ "why": "An ending that ties everything up has no cliffhanger and a Low unlock.",
+ "ranges": {
+  "cliffhanger": [
+   0,
+   40
+  ]
+ },
+ "unlock_band": [
+  "Low"
+ ]
+}

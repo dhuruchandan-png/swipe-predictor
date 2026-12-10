@@ -1,0 +1,17 @@
+{
+ "why": "Romanised Hindi mixed with English is detected and timed.",
+ "language": "Hinglish",
+ "ranges": {
+  "retention": [
+   51,
+   71
+  ],
+  "cliffhanger": [
+   78,
+   98
+  ]
+ },
+ "unlock_band": [
+  "High"
+ ]
+}

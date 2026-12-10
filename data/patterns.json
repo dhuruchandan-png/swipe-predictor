@@ -502,7 +502,7 @@
    ],
    "rule": "If the person who humiliated the hero is made to apologise, beg or face consequences, Emotion >= 70 and Conflict >= 70 (rewrites keep it non-violent).",
    "condition": {
-    "regex": "regret|kneel|beg|apolog|you'?ll pay|bows? (down|to)|fired|evicted|maafi|pachtaoge|sorry,? sir"
+    "regex": "regret|kneel|\\bbeg(s|ged|ging)?\\b|apolog|you'?ll pay|bows? (down|to)|fired|evicted|maafi|pachtaoge|sorry,? sir"
    },
    "floors": {
     "emotion": 70,

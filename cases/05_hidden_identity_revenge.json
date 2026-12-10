@@ -1,0 +1,21 @@
+{
+ "why": "The reference trope: humiliation, status reveal, cliffhanger.",
+ "language": "English",
+ "ranges": {
+  "retention": [
+   60,
+   80
+  ],
+  "hook": [
+   63,
+   83
+  ],
+  "cliffhanger": [
+   74,
+   94
+  ]
+ },
+ "unlock_band": [
+  "High"
+ ]
+}

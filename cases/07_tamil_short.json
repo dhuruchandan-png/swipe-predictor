@@ -1,0 +1,9 @@
+{
+ "why": "Tamil script is handled and a 16s clip is flagged as too short for Retention to be comparable.",
+ "language": "Tamil",
+ "length_warning": true,
+ "duration": [
+  5,
+  30
+ ]
+}

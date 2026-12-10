@@ -1,0 +1,8 @@
+{
+ "why": "A 6+ minute script is flagged as outside the 1-2 minute range.",
+ "length_warning": true,
+ "duration": [
+  150,
+  500
+ ]
+}

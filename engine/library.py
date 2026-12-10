@@ -73,6 +73,7 @@ def pattern_evidence(df: pd.DataFrame, patterns: list[dict]) -> dict:
     n = int(train["video_id"].nunique())
     peak_comments = train[train["peak_dip"] == "peak"]["ts_comment_mentions"]
     med_peaks = float(peak_comments.median()) if len(peak_comments) else 0.0
+    demo = " (DEMO data, not real videos)" if is_demo(df) else ""
     out = {}
     for p in patterns:
         mt = [m.lower() for m in p.get("moment_types", [])]
@@ -86,7 +87,7 @@ def pattern_evidence(df: pd.DataFrame, patterns: list[dict]) -> dict:
         elif x == 0:
             text = f"not yet seen in the library (0 of {n}): treat as a hypothesis"
         else:
-            text = f"similar moments {verb} in {x} of {n} reference videos"
+            text = f"similar moments {verb} in {x} of {n} reference videos{demo}"
         out[p["id"]] = {"x": x, "n": n, "examples": ex, "comments_at_moments": cm,
                         "comments_median_peaks": med_peaks, "text": text,
                         "lines": [str(r.what_happens) for r in rows.head(3).itertuples()]}

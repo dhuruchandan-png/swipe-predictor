@@ -1,0 +1,31 @@
+{
+ "why": "Slow exposition and small talk must be flagged and score low.",
+ "language": "English",
+ "dropoffs": [
+  1,
+  3
+ ],
+ "dropoff_patterns_any": [
+  "P07",
+  "P09",
+  "P13",
+  "P25"
+ ],
+ "ranges": {
+  "retention": [
+   12,
+   32
+  ],
+  "hook": [
+   12,
+   33
+  ],
+  "cliffhanger": [
+   12,
+   31
+  ]
+ },
+ "unlock_band": [
+  "Low"
+ ]
+}

@@ -1,0 +1,4 @@
+{
+ "why": "A script with no dialogue or action is rejected with a clear message, never a crash.",
+ "error": "No dialogue or action"
+}

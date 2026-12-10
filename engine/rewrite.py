@@ -67,7 +67,7 @@ SAFETY_SYSTEM = """You check rewritten micro-drama lines. For each rewrite say o
 known line/scene from an existing show, film or song; contains harmful stereotypes; contains explicit sexual content;
 glorifies violence; or adds content unrelated to the episode. List short issues. Otherwise ok=true with issues []."""
 
-BANNED = re.compile(r"\b(rape|nude|naked|sex|porn|behead|blood (sprays|gushes)|gore|slut|whore|chamar|bhangi|kike|terrorist (people|community))\b", re.I)
+BANNED = re.compile(r"\b(rap(e|es|ed|ing|ist)|nude|naked|sex(ual|ually)?|porn\w*|behead\w*|blood (sprays|gushes)|gore|slut|whore|chamar|bhangi|kike|terrorist (people|community))\b", re.I)
 
 
 def pick_targets(beats: list[dict], agg: dict, max_targets: int = 5) -> list[dict]:

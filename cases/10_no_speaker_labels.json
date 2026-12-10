@@ -1,0 +1,8 @@
+{
+ "why": "Bare lines with no names, brackets or sluglines are treated as dialogue.",
+ "beats": [
+  5,
+  5
+ ],
+ "length_warning": true
+}

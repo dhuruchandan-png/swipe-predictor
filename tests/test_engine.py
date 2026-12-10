@@ -8,7 +8,7 @@ sys.path.insert(0, str(ROOT))
 for k in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
     os.environ.pop(k, None)
 
-from engine import aggregate, extras, library, parse, pipeline, rewrite, timing  # noqa: E402
+from engine import aggregate, extras, parse, pipeline, rewrite, timing  # noqa: E402
 
 LIB = pipeline.Library()
 SET = {**pipeline.settings_default(), "judges": ["rules"], "parser": None, "rewriter": None}
