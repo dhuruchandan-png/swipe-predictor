@@ -122,6 +122,9 @@ def length_warnings(duration: float) -> list[str]:
 def analyze(script: str, lib: Library, settings: dict, progress=None) -> dict:
     t0 = time.time()
     parsed = parse.parse(script, settings.get("parser"))
+    if not any(re.search(r"[^\W\d_]", re.sub(r"^\S{1,30}:$", "", b.get("text", "").strip())) for b in parsed["beats"]) or max((len(w) for w in script.split()), default=0) > 200:
+        raise ValueError("No dialogue or action found: only digits, speaker names with no lines, or one endless word. "
+                         "Paste an episode with speaker lines (NAME: what they say).")
     if progress:
         progress("parse", f"{len(parsed['beats'])} beats · {parsed.get('language')} · parser: {parsed['parser']}")
     meta = {"title": parsed.get("title"), "language": parsed.get("language"), "parser": parsed["parser"],

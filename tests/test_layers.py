@@ -355,3 +355,10 @@ def test_after_a_quota_error_gemini_is_paused_and_calls_fail_fast(monkeypatch):
         llm._gemini_call("s", "u", {})
     assert not n                                                    # the second call never reached the API
     monkeypatch.setattr(llm, "_blocked_until", 0.0)
+
+
+def test_meaningless_input_is_rejected_not_scored():
+    for junk in ("1234567890 " * 50, "A:\nB:\nA:", "A" * 15000):
+        with pytest.raises(ValueError, match="No dialogue or action"):
+            pipeline.analyze(junk, LIB, SET)
+    assert pipeline.analyze("RIYA: Hi.", LIB, SET)["beats"]          # a real one-liner still works (with the too-short warning)

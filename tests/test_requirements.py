@@ -371,7 +371,7 @@ class TestRobustness:
         with pytest.raises(ValueError, match="No dialogue or action"):
             pipeline.analyze(script, LIB, SET)
 
-    @pytest.mark.parametrize("script", ["RIYA: Hi", "[Rain.]", "😡😡 how dare you!!!", "A: " + "word " * 500, "x" * 5000])
+    @pytest.mark.parametrize("script", ["RIYA: Hi", "[Rain.]", "😡😡 how dare you!!!", "A: " + "word " * 500])   # one endless word is rejected instead: see test_layers.py
     def test_odd_but_valid_scripts_do_not_crash(self, script):
         h = pipeline.analyze(script, LIB, SET)["agg"]["headline"]
         assert 0 <= h["retention"] <= 100
