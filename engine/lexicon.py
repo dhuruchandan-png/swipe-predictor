@@ -9,16 +9,16 @@ def rx(words):
     return re.compile(r"(" + "|".join(words) + r")", re.I)
 
 REVEAL = rx([
-    r"secret", r"truth", r"photo", r"letter", r"\bwill\b", r"\bdna\b", r"report", r"envelope", r"\bring\b",
+    r"secret", r"truth", r"photo", r"letter", r"\b(the|his|her|last|their) will\b", r"\bdna\b", r"report", r"envelope", r"\bring\b",
     r"\bfile\b", r"recording", r"video", r"pregnan", r"married", r"\bheir", r"real name", r"contract",
-    r"proof", r"document", r"certificate", r"birth", r"adopt", r"twin", r"alive", r"locket", r"diary",
-    r"\bceo\b", r"chairman", r"owner of", r"real father", r"real mother", r"black card", r"undercover", r"disguis", r"malik", r"sach", r"raaz", r"saboot", r"asli", r"lifafa", r"kaagaz", r"khat", r"tasveer", r"handwriting", r"property", r"मालिक", r"चेयरमैन", r"खरीद", r"वसीयत", r"सच", r"राज़", r"राज", r"सबूत", r"तस्वीर", r"खत",
+    r"proof", r"document", r"certificate", r"\bbirth(?!day)", r"adopt", r"twin", r"alive", r"locket", r"diary",
+    r"\bceo\b", r"\bowner\b", r"\bowns\b", r"signature", r"never told you", r"all this time", r"turned out", r"first wife", r"declared dead", r"kept a copy", r"real identity", r"malkin", r"नाम पर", r"chairman", r"owner of", r"real father", r"real mother", r"black card", r"undercover", r"disguis", r"malik", r"sach", r"raaz", r"saboot", r"asli", r"lifafa", r"kaagaz", r"khat", r"tasveer", r"handwriting", r"property", r"मालिक", r"चेयरमैन", r"खरीद", r"वसीयत", r"सच", r"राज़", r"राज", r"सबूत", r"तस्वीर", r"खत",
 ])
 CONFLICT = rx([
     r"slap", r"throws?", r"shove", r"push", r"grab", r"scream", r"shout", r"how dare", r"get out", r"liar",
     r"cheat", r"threat", r"humiliat", r"insult", r"laughs? at", r"mock", r"fire you", r"you'?re fired",
     r"kick", r"tears? (up|apart)", r"\brips?\b", r"spill", r"\b(on|onto) the (\w+ )?floor\b", r"\bknocks?\b", r"splatter", r"smirk", r"\bdumps?\b", r"\btips?\b.{0,30}\b(onto|over|on)\b", r"pours? .{0,20} (on|over)", r"accus", r"steal", r"police", r"\bno!", r"\bhits?\b", r"betray",
-    r"divorce", r"blackmail", r"\bkneel", r"\bbegs?\b", r"\bbegg(ed|ing)\b", r"thappad", r"nikal", r"chup", r"dhokha", r"beizzati",
+    r"divorce", r"blackmail", r"\bkneel", r"\bbegs?\b", r"\bbegg(ed|ing)\b", r"thappad", r"or else", r"(you|he|she)('ll| will) (pay|regret)", r"watch what happens", r"payback", r"revenge", r"\bdestroy", r"\bruin", r"\bregret", r"ends tonight", r"lock the door", r"\bbluff", r"badla", r"barbaad", r"bahar nikal", r"gareeb", r"बदला", r"बर्बाद", r"खाली कर", r"मिट्टी में", r"வேலைக்காரன்", r"அனாதை", r"nikal", r"chup", r"dhokha", r"beizzati",
     r"badtameez", r"phenk", r"chheen", r"zameen par", r"hanste", r"maar", r"jhoot", r"jhooth", r"थप्पड़", r"औकात", r"फेंक", r"चिल्ला", r"धमकी", r"झूठ", r"ज़लील", r"जलील", r"बेइज्जती", r"निकल", r"चुप", r"धोखा", r"बेइज़्ज़ती", r"तलाक",
 ])
 EMOTION = rx([
