@@ -121,3 +121,10 @@ def test_whatif_reaggregate_has_no_ai_and_changes_curve():
     p = {**aggregate.DEFAULT_PARAMS, "h0": 0.03}
     r2 = pipeline.reaggregate(r, LIB, p)
     assert r2["agg"]["headline"]["retention"] < r["agg"]["headline"]["retention"]
+
+
+def test_hindi_title_line_is_not_a_speaker():
+    from engine import parse
+    r = parse.parse_offline("शीर्षक: राहुल की सच्चाई\nसुनीता: निकल जाओ यहाँ से!\n")
+    assert r["title"] == "राहुल की सच्चाई"
+    assert all(b.get("speaker") != "शीर्षक" for b in r["beats"])

@@ -743,8 +743,8 @@ with tabs[11]:
                                 "attention_hi": res["agg"]["A_hi"], "fatigue": res["agg"]["F"], "hazard": res["agg"]["h"],
                                 "still_watching": res["agg"]["R"], "open_questions": res["agg"]["open_loops"],
                                 "beat": [res["beats"][i]["id"] for i in res["agg"]["beat_index"]]})
-        e[1].download_button("📈 Per-second curve (.csv)", per_sec.to_csv(index=False), "per_second.csv", width="stretch")
-        e[2].download_button("🧱 Beats + scores (.json)", json.dumps({"meta": {k: v for k, v in res["meta"].items() if k != "script"},
+        e[1].download_button("📈 Per-second curve (.csv)", f"# {DISCLAIMER}\n" + per_sec.to_csv(index=False), "per_second.csv", width="stretch")
+        e[2].download_button("🧱 Beats + scores (.json)", json.dumps({"disclaimer": DISCLAIMER, "meta": {k: v for k, v in res["meta"].items() if k != "script"},
                                                                     "overrides": ss["overrides"], "beats": res["beats"],
                                                                     "scores": res["agg"]["adjusted"]}, default=str, ensure_ascii=False, indent=1),
                              "beats_scores.json", width="stretch")

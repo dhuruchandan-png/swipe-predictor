@@ -139,7 +139,7 @@ def parse_offline(script: str) -> dict:
         if not s:
             pending_speaker = None
             continue
-        if s.lower().startswith(("title:", "# ")):
+        if s.lower().startswith(("title:", "# ", "शीर्षक:", "शीर्षक :")):
             title = s.split(":", 1)[-1].lstrip("# ").strip() or title
             continue
         dur = None
