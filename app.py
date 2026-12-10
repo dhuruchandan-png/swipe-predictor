@@ -14,7 +14,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from engine import aggregate, cases, events, extras, library, llm, parse, pipeline, score, timing
+from engine import aggregate, cases, events, extras, library, llm, parse, pipeline, score, timing, views
 from engine.aggregate import DIM_LABEL, DIMS
 from engine.timing import fmt_ts
 from ui import charts
@@ -100,7 +100,20 @@ with st.sidebar:
                             help="Median of the judges is the score; their min–max is the shaded band.")
     timing_mode = st.radio("Timing", ["syllable", "brief"], horizontal=True,
                            format_func=lambda m: "Syllables (4/s, Indic-aware)" if m == "syllable" else "Brief (2.5 words/s)")
-    settings = {**defaults, "judges": judges or ["rules"], "timing_mode": timing_mode,
+    with st.expander("🧠 Advanced layers", expanded=False):
+        has_ai = prov["claude"] or prov["gemini"]
+        fast = st.toggle("Fast demo mode", value=False, help="Beat checker off, one viewer run per persona, one judge run. Use when the network is slow.")
+        st.caption("Each layer is optional and falls back to the base result if it fails." + ("" if has_ai else " No AI key: AI-only parts are skipped, code checks still run."))
+        L = {}
+        L["USE_BEAT_CHECKER"] = st.checkbox("Beat checker (fix bad splits)", True, disabled=fast)
+        L["USE_GENRE"] = st.checkbox("Genre detector + genre weights", True, help="Weights per genre are assumptions, not fitted values.")
+        L["USE_VERIFIER"] = st.checkbox("Verifier (check reasons vs numbers)", True)
+        L["USE_VIEWER_PANEL"] = st.checkbox("Simulated viewer panel", True)
+        L["JUDGE_RUNS"] = st.slider("Judge runs (median)", 1, 3, 3, disabled=fast, help="Each AI judge scores this many times; the median is used.")
+        L["REWRITE_CANDIDATES"] = st.slider("Rewrite candidates", 1, 3, 3, help="Best safe candidate wins; the others are shown as alternatives.")
+        L["USE_CALIBRATION"] = st.checkbox("Calibration (needs real backtest)", False, help="Only applies when fitted on 3+ real videos.")
+        L["FAST_DEMO"] = fast
+    settings = {**defaults, "judges": judges or ["rules"], "timing_mode": timing_mode, "layers": L,
                 "params": ss["tuned"] or dict(aggregate.DEFAULT_PARAMS)}
 
     st.markdown("---")
@@ -152,7 +165,7 @@ def run_analysis(script: str):
     else:
         with st.status("Reading the script like a viewer would…", expanded=True) as status:
             labels = {"parse": "① Parsed into beats", "time": "② Built the timeline", "score": "③④ Retrieved patterns & scored every beat",
-                      "aggregate": "⑤ Computed attention, hazard and survival"}
+                      "aggregate": "⑤ Computed attention, hazard and survival", "beatcheck": "② Beat checker"}
 
             def prog(step, msg):
                 status.write(f"**{labels.get(step, step)}** — {msg}")
@@ -172,6 +185,37 @@ def run_analysis(script: str):
         st.warning("Some judges failed and were skipped: " + "; ".join(f"{k}: {v[:120]}" for k, v in res["scores"]["errors"].items()))
     if res["meta"].get("parser_error"):
         st.warning(f"AI parser unavailable, used the offline parser. ({res['meta']['parser_error'][:150]})")
+
+
+def conf_chip(res, rank):
+    c = (res.get("agreement") or {}).get("dropoffs", {}).get(rank)
+    if not c or c["confidence"] == "n/a":
+        return ""
+    cls = {"High": "on", "Medium": "", "Low": "off"}[c["confidence"]]
+    return f"<span class='sp-chip {cls}' title='{html.escape(c['note'])}'>{c['confidence']} confidence</span> "
+
+
+def layer_strip(res):
+    """Genre chip, Verified badge, agreement meter; a quiet note for any layer that was unavailable (the base result still shows)."""
+    chips = []
+    g = res["meta"].get("genre")
+    if g:
+        chips.append(f"<span class='sp-chip acc' title='Genre weights are assumptions, not fitted values'>Detected: {html.escape(g['label'])} "
+                     f"({g['confidence'] * 100:.0f}%)</span>")
+    v = res.get("verification")
+    if v:
+        warn = len(v["low_confidence"])
+        chips.append(f"<span class='sp-chip {'on' if not warn else 'off'}'>Verified ✓ {v['passed']}/{v['checked']} beats"
+                     f"{f' · ⚠ {warn} low confidence' if warn else ''}</span>")
+    ag = res.get("agreement")
+    if ag and ag["percent"] is not None:
+        chips.append(f"<span class='sp-chip'>Model agreement: {ag['percent']}%</span>")
+    if chips:
+        st.markdown("".join(chips), unsafe_allow_html=True)
+    for name, lab in (("viewer_panel", "Viewer panel"), ("verifier", "Verifier"), ("genre", "Genre detector"), ("beat_checker", "Beat checker")):
+        s = res.get("layers", {}).get(name)
+        if s and not s["ok"] and not s["skipped"]:
+            st.caption(f"ℹ️ {lab} unavailable ({s['error'][:110]}). Showing the base result.")
 
 
 def kpi_cards(res, before=None):
@@ -246,10 +290,13 @@ if res:
     for w in res["meta"].get("warnings", []):
         st.warning(w, icon="📏")
     kpi_cards(res, ss["before"] if ss["level3"] else None)
+    layer_strip(res)
 
-tabs = st.tabs(["🎬 Playback & Heatmap", "📉 Drop-offs", "🛠 Fix Lab", "🅰️🅱️ A/B Openings", "📺 Series Scan",
+_all_tabs = st.tabs(["🎬 Playback & Heatmap", "📉 Drop-offs", "🔬 Deep dive", "🛠 Fix Lab", "🅰️🅱️ A/B Openings", "📺 Series Scan",
                 "🎛 What-if Tuner", "✍️ Beat Editor", "💬 Script Doctor", "📚 Library", "🧪 Backtest",
                 "💰 Credit Saver", "📦 Export", "✅ Test Lab", "ℹ️ How it works"], key="main_tabs", on_change="rerun")
+deep_tab = _all_tabs[2]
+tabs = _all_tabs[:2] + _all_tabs[3:]          # keeps the existing tabs[n] numbering
 
 
 def need_result():
@@ -341,7 +388,7 @@ with tabs[1]:
                 f"<div class='sp-card sp-drop'><div style='display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap'>"
                 f"<div><span class='sp-ts'>{d['label']}</span> &nbsp;<b>Drop-off #{d['rank']}</b> · "
                 f"predicted −{d['viewers_lost']:.1f} pts of audience · hazard {d['hazard_vs_median'] or '–'}× median</div>"
-                f"<div>{badge(d['mean_attention'])}</div></div>"
+                f"<div>{conf_chip(res, d['rank'])}{badge(d['mean_attention'])}</div></div>"
                 f"<h4 style='margin:10px 0 4px 0'>“{html.escape(d['worst_text'][:140])}”</h4>"
                 f"<p><b>Drop-off risk:</b> {', '.join(d['weak_dims'])}. {html.escape(d['reason'] or '')}</p>"
                 + "".join(f"<span class='sp-ev'><b>{p['id']}</b> {p['name']} · {p.get('text', '')}</span>" for p in d["patterns"])
@@ -374,7 +421,7 @@ with tabs[2]:
         fa, fb = st.columns([1, 2])
         if fa.button("✨ Generate fixes", type="primary", width="stretch"):
             with st.spinner("Rewriting the weak beats…"):
-                ss["fixes"] = pipeline.propose_fixes(base, settings)
+                ss["fixes"] = pipeline.propose_fixes(base, settings, lib)
             if not ss["fixes"]:
                 st.success("Nothing to fix: no drop-offs and the hook and cliffhanger are both 60+.")
         if base["meta"].get("rewrite_error"):
@@ -397,6 +444,16 @@ with tabs[2]:
                     nw.markdown(f"<div class='sp-new'>{html.escape(((nb.get('speaker') + ': ') if nb.get('speaker') else '🎬 ') + nb['text'])}"
                                 f"{(' <i>' + html.escape(nb['scene_direction']) + '</i>') if nb.get('scene_direction') else ''}</div>", unsafe_allow_html=True)
                 st.caption(f"Why: {f['why']}" + (f" · Issues: {'; '.join(f['safety']['issues'])}" if f.get("safety", {}).get("issues") else ""))
+                if f.get("alternatives"):
+                    st.caption(f"Chosen: **{f['strategy'].replace('_', ' ')}**, predicted attention {f['local_score']:.0f} in context "
+                               f"(the original scored {f['local_score_before']:.0f}). Best safe candidate of {len(f['alternatives']) + 1}.")
+                    with st.expander("Alternatives (not applied)"):
+                        for alt in f["alternatives"]:
+                            ok = alt["safety"]["ok"]
+                            st.markdown(f"**{alt['strategy'].replace('_', ' ')}** · predicted {alt['score'] if alt['score'] is not None else 'n/a'} · "
+                                        f"{'✓ safe' if ok else '⚠ ' + '; '.join(alt['safety']['issues'])}  \n_{alt['why']}_")
+                            for nb in alt["new_beats"]:
+                                st.markdown(f"<div class='sp-new'>{html.escape(((nb.get('speaker') + ': ') if nb.get('speaker') else '🎬 ') + nb['text'])}</div>", unsafe_allow_html=True)
                 if take:
                     accepted.append(f)
         if ss["fixes"]:
@@ -421,6 +478,9 @@ with tabs[2]:
                 v = cmp[k]
                 fmt = "{:.2f}" if k == "unlock_p" else "{:.0f}"
                 col.metric(lbl, fmt.format(v["after"]), (("+" if v["delta"] >= 0 else "") + fmt.format(v["delta"])))
+            if aft.get("panel") and bef.get("panel"):
+                st.plotly_chart(charts.panel_vs_formula(aft, t, compare=bef), width="stretch", key="pv_fix")
+                st.caption(f"Viewer panel retention: {bef['panel']['retention']:.0f} → {aft['panel']['retention']:.0f} (simulated viewers, not real people).")
             g1, g2 = st.columns(2)
             g1.plotly_chart(charts.survival(aft, t, compare=bef, title="% still watching: before vs after"), width="stretch")
             g2.plotly_chart(charts.attention_line(aft, t, compare=bef, band=False, title="Attention: before vs after"), width="stretch")
@@ -685,16 +745,7 @@ with tabs[9]:
                     '<code>data/backtest_real.json</code> (or upload them here) for the real ρ.</div>', unsafe_allow_html=True)
 
     def score_lines(lines):
-        raw = parse.parse_offline("\n".join(f"[{ln.strip()}]" for ln in lines))["beats"]
-        while len(raw) < len(lines):
-            raw.append({**raw[-1], "id": len(raw) + 1})
-        raw = raw[: len(lines)]
-        for b in raw:
-            b["duration_override"] = 3.0
-        beats = timing.build_timeline(raw)
-        sc = score.score_beats(beats, lib.patterns, lib.evidence, lib.fewshot, settings["judges"])
-        adj, _ = aggregate.adjusted_scores(beats, sc["merged"], aggregate.DEFAULT_PARAMS)
-        return [aggregate._attention(adj[b["id"]], aggregate.DEFAULT_PARAMS, 10) for b in beats]
+        return extras.score_segment_lines(lines, lib, settings)
 
     if st.button("▶️ Run backtest", type="primary"):
         with st.spinner("Scoring held-out segments blind…"):
@@ -760,8 +811,73 @@ with tabs[11]:
         e[2].download_button("🧱 Beats + scores (.json)", extras.beats_scores_json(res, ss["overrides"]), "beats_scores.json", width="stretch")
         e[3].download_button("🎞 Beat sheet for a video agent (concept)", extras.magic_agent_beatsheet(res), "beatsheet.json",
                              width="stretch")
+        inc = st.checkbox("Include the raw script in the JSON report", value=False)
+        st.download_button("🧾 Full report (.json): scores, reasons, curves, layers", views.build_report(res, include_script=inc),
+                           f"swipe_report_{res['meta'].get('hash')}.json", width="stretch")
         with st.expander("Preview the report"):
             st.markdown(md)
+
+
+# ============================================================================ deep dive (advanced layers)
+with deep_tab:
+    if not res:
+        need_result()
+    else:
+        st.markdown("#### 🔬 Deep dive: the second opinion behind the numbers")
+        st.markdown("<div class='sp-card'><b>Writer's summary: the 3 biggest fixes</b><ol style='margin:6px 0 0 0'>"
+                    + "".join(f"<li>{html.escape(x)}</li>" for x in views.writer_summary(res)) + "</ol></div>", unsafe_allow_html=True)
+        p = res.get("panel")
+        if p:
+            st.markdown("##### Simulated viewers")
+            st.plotly_chart(charts.panel_vs_formula(res, t), width="stretch", key="pv_main")
+            st.markdown(f"**{p['insight']}** {p['label']}")
+            st.dataframe(pd.DataFrame([{"Viewer": v["persona_name"], "State": v["framing"], "Swiped at": v["swipe_label"], "Why": v["reason"]}
+                                       for v in p["viewers"]]), hide_index=True, width="stretch")
+        else:
+            st.info("Simulated viewer panel is off or unavailable for this run.", icon="👥")
+        ag = res.get("agreement")
+        if ag and ag["percent"] is not None:
+            st.markdown("##### Model agreement")
+            st.progress(ag["percent"] / 100, text=f"{ag['percent']}% of beats: formula, viewer panel and judges agree")
+            st.caption(ag["rule"])
+        st.markdown("##### Emotion arc and open questions")
+        c1, c2 = st.columns(2)
+        c1.plotly_chart(charts.emotion_arc(views.emotion_arc(res), t), width="stretch", key="emo")
+        qs = views.open_questions(res)
+        if qs:
+            c2.plotly_chart(charts.question_timeline(qs, res["agg"]["duration"], t), width="stretch", key="oq")
+        else:
+            c2.info("No open questions were raised in this episode.", icon="❔")
+        st.markdown("##### Why this score")
+        bid = st.selectbox("Beat", [b["id"] for b in res["beats"]], format_func=lambda i: next(
+            f"#{b['id']} {fmt_ts(b['start'])} {b['text'][:60]}" for b in res["beats"] if b["id"] == i), key="why_beat")
+        wd = views.why_drawer(res, lib, bid)
+        w1, w2 = st.columns([1, 2])
+        for k, v in wd["scores"].items():
+            w1.markdown(f"<div class='dimrow'>{k}</div><div class='sp-bar'><i style='width:{v:.0f}%'></i></div><small>{v:.0f}</small>", unsafe_allow_html=True)
+        w2.markdown(f"**Reason:** {html.escape(wd['reason'] or 'n/a')}")
+        for pp in wd["patterns"]:
+            w2.markdown(f"<span class='sp-ev'><b>{pp['id']}</b> {html.escape(pp['rule'])}</span><br><small>{html.escape(pp['evidence'])}"
+                        f"{' · closest moment: ' + html.escape(pp['closest_moment']) if pp['closest_moment'] else ''}</small>", unsafe_allow_html=True)
+        crit = wd["critic"]
+        w2.markdown(f"**Verifier:** {'⚠ low confidence: ' + html.escape(crit['note']) if crit['low_confidence'] else '✓ passed'}")
+        v = res.get("verification")
+        if v:
+            with st.expander(f"Verification details ({len(v['failed_first_pass'])} beat(s) failed the first pass, {len(v['rescored'])} re-scored)"):
+                if v.get("note"):
+                    st.caption(v["note"])
+                for b_id, issues in v["failed_first_pass"].items():
+                    st.markdown(f"- beat #{b_id}: {'; '.join(issues)} → " + ("re-scored ✓" if b_id in v["rescored"] else "kept, marked ⚠ low confidence"))
+                for tl in v["timeline_issues"]:
+                    st.markdown(f"- timeline: {tl}")
+        if res["meta"].get("parser_corrections"):
+            with st.expander(f"Parser corrections ({len(res['meta']['parser_corrections'])})"):
+                for c in res["meta"]["parser_corrections"]:
+                    st.markdown(f"- {c}")
+        with st.expander("Layer status"):
+            st.dataframe(pd.DataFrame([{"Layer": k, "OK": s["ok"], "Skipped": s["skipped"], "Seconds": s["seconds"],
+                                        "Note": (s.get("error") or s.get("note") or "")[:120]} for k, s in res.get("layers", {}).items()]),
+                         hide_index=True, width="stretch")
 
 # ============================================================================ 13. how
 # ============================================================================ 13. test lab

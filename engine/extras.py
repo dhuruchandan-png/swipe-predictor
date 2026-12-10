@@ -51,6 +51,21 @@ def permutation_p(x, y, n_iter: int = 2000, seed: int = 1) -> float:
     return (hits + 1) / (n_iter + 1)
 
 
+def score_segment_lines(lines: list[str], lib, settings: dict) -> list[float]:
+    """Predicted attention (0-100) for each one-line segment description, scored blind with the same judges as a real script."""
+    from . import aggregate, parse, score, timing
+    raw = parse.parse_offline("\n".join(f"[{ln.strip()}]" for ln in lines))["beats"]
+    while len(raw) < len(lines):
+        raw.append({**raw[-1], "id": len(raw) + 1})
+    raw = raw[: len(lines)]
+    for b in raw:
+        b["duration_override"] = 3.0
+    beats = timing.build_timeline(raw)
+    sc = score.score_beats(beats, lib.patterns, lib.evidence, lib.fewshot, settings["judges"])
+    adj, _ = aggregate.adjusted_scores(beats, sc["merged"], aggregate.DEFAULT_PARAMS)
+    return [aggregate._attention(adj[b["id"]], aggregate.DEFAULT_PARAMS, 10) for b in beats]
+
+
 def backtest_segments(videos: list[dict], score_fn) -> dict:
     """videos: [{video_id, segments:[20 lines, our words], observed:[20 floats 0-1]}].
     score_fn(lines) -> predicted attention per line (0-100)."""

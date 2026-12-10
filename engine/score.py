@@ -8,8 +8,10 @@ Then, for EVERY judge, the machine-checkable pattern rules are enforced in code
 """
 from __future__ import annotations
 
+import random
 import statistics
 
+from . import layer_core as lc
 from . import lexicon as L
 from .library import beat_features, match_patterns, patterns_prompt_block
 from .llm import call_json
@@ -81,8 +83,12 @@ def _beat_line(b: dict, prev: list[dict], open_before: list[str]) -> str:
             f"open questions before: {','.join(open_before) or 'none'} | previous: {ctx}")
 
 
-def llm_judge(provider: str, beats: list[dict], patterns: list[dict], evidence: dict, fewshot: str) -> dict:
-    system = SCORE_SYSTEM.format(rubric=RUBRIC, patterns=patterns_prompt_block(patterns, evidence), fewshot=fewshot)
+def llm_judge(provider: str, beats: list[dict], patterns: list[dict], evidence: dict, fewshot: str,
+              variant: int = 0, extra: str = "") -> dict:
+    """One scoring run. variant 0 = the canonical prompt at temperature 0; variant > 0 shuffles the pattern order and uses temperature 0.3
+    so repeated runs are genuinely different samples (identical runs would make the median useless). `extra` carries a verifier's note."""
+    pats = patterns if variant == 0 else random.Random(variant).sample(patterns, len(patterns))
+    system = SCORE_SYSTEM.format(rubric=RUBRIC, patterns=patterns_prompt_block(pats, evidence), fewshot=fewshot)
     lines, open_set = [], []
     for i, b in enumerate(beats):
         lines.append(_beat_line(b, beats[max(0, i - 3):i], list(open_set)))
@@ -90,8 +96,11 @@ def llm_judge(provider: str, beats: list[dict], patterns: list[dict], evidence: 
             if q in open_set:
                 open_set.remove(q)
         open_set += [q["id"] for q in b.get("question_opened", [])]
-    user = (f"Episode length {beats[-1]['end']:.1f}s, {len(beats)} beats. Score every beat.\n\n" + "\n".join(lines))
-    out = call_json(provider, system, user, SCORE_SCHEMA, name="scores", max_tokens=12000)
+    user = (f"Episode length {beats[-1]['end']:.1f}s, {len(beats)} beats. Score every beat.\n\n" + "\n".join(lines)
+            + (f"\n\nREVIEW NOTE (a checker found this problem with an earlier score; fix it): {extra}" if extra else ""))
+    temp = 0.0 if variant == 0 else 0.3
+    out = lc.cached(provider, system, user, f"{temp}", lambda: call_json(provider, system, user, SCORE_SCHEMA, name="scores",
+                                                                         max_tokens=12000, temperature=temp))
     valid_ids = {p["id"] for p in patterns}
     res = {}
     for s in out.get("scores", []):
@@ -192,9 +201,10 @@ def ensemble(per_judge: dict, beats: list[dict]) -> dict:
         row = {}
         for d in DIMS:
             vals = [per_judge[j][bid][d] for j in order if bid in per_judge[j]]
+            allv = [x for j in order if bid in per_judge[j] for x in per_judge[j][bid].get(f"{d}_runs", [per_judge[j][bid][d]])]
             row[d] = int(round(statistics.median(vals))) if vals else 50
-            row[f"{d}_lo"] = min(vals) if vals else row[d]
-            row[f"{d}_hi"] = max(vals) if vals else row[d]
+            row[f"{d}_lo"] = min(allv) if allv else row[d]
+            row[f"{d}_hi"] = max(allv) if allv else row[d]
         primary = per_judge[order[0]][bid]
         row["reason"] = primary.get("reason", "")
         pats = []
@@ -209,22 +219,52 @@ def ensemble(per_judge: dict, beats: list[dict]) -> dict:
     return merged
 
 
+def _merge_runs(runs: list[dict], beats: list[dict]) -> dict:
+    """Median per dimension over the runs of ONE judge; keep every run's values (`<dim>_runs`) so the spread can be shown."""
+    out = {}
+    for b in beats:
+        bid = b["id"]
+        rows = [r[bid] for r in runs if bid in r]
+        if not rows:
+            continue
+        row = {d: int(round(statistics.median([x[d] for x in rows]))) for d in DIMS}
+        for d in DIMS:
+            row[f"{d}_runs"] = [x[d] for x in rows]
+        row["reason"] = rows[0].get("reason", "")
+        row["patterns"] = list(dict.fromkeys(p for x in rows for p in x.get("patterns", [])))
+        row["applied"] = rows[0].get("applied", [])
+        out[bid] = row
+    return out
+
+
 def score_beats(beats: list[dict], patterns: list[dict], evidence: dict, fewshot: str,
-                judges: list[str]) -> dict:
-    """Run every requested judge. LLM judges that fail are dropped (recorded in errors)."""
+                judges: list[str], runs: int = 1) -> dict:
+    """Run every requested judge (AI judges `runs` times, in parallel). Judges or runs that fail are dropped and recorded in errors."""
     total = beats[-1]["end"] if beats else 0
     feats = beat_features(beats, total)
     per_judge, errors, latency = {}, {}, {}
+
+    def one_run(j, v):
+        return apply_pattern_rules(llm_judge(j, beats, patterns, evidence, fewshot, variant=v), beats, feats, patterns)
+
+    jobs = [(j, v) for j in judges if j != "rules" for v in range(runs if j != "rules" else 1)]
+    results = lc.parallel([lambda j=j, v=v: one_run(j, v) for j, v in jobs], workers=6)
+    by_judge: dict[str, list[dict]] = {}
+    for (j, _v), r in zip(jobs, results, strict=True):
+        if isinstance(r, Exception):
+            errors[j] = str(r)[:300]
+        else:
+            by_judge.setdefault(j, []).append(r)
     for j in judges:
         try:
             if j == "rules":
-                raw = rule_judge(beats, feats)
-            else:
-                raw = llm_judge(j, beats, patterns, evidence, fewshot)
-            per_judge[j] = apply_pattern_rules(raw, beats, feats, patterns)
+                per_judge[j] = apply_pattern_rules(rule_judge(beats, feats), beats, feats, patterns)
+            elif by_judge.get(j):
+                per_judge[j] = _merge_runs(by_judge[j], beats)
+                errors.pop(j, None) if len(by_judge[j]) == runs else None
         except Exception as e:  # noqa: BLE001
             errors[j] = str(e)[:300]
     if not per_judge:  # absolute fallback
         per_judge["rules"] = apply_pattern_rules(rule_judge(beats, feats), beats, feats, patterns)
     return {"per_judge": per_judge, "merged": ensemble(per_judge, beats), "features": feats,
-            "errors": errors, "judges_used": list(per_judge.keys()), "latency": latency}
+            "errors": errors, "judges_used": list(per_judge.keys()), "latency": latency, "runs": runs}

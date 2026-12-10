@@ -187,7 +187,7 @@ def _gemini_generate(client, contents, gen_config):
             raise LLMError("No Gemini model available to this key (model list empty or unreadable)")
 
 
-def _gemini_call(system: str, user: str, schema: dict) -> dict:
+def _gemini_call(system: str, user: str, schema: dict, temperature: float = 0.0) -> dict:
     c = config()
     if not c["gemini_key"]:
         raise LLMError("No GEMINI_API_KEY set")
@@ -198,7 +198,7 @@ def _gemini_call(system: str, user: str, schema: dict) -> dict:
     errors = []
     for use_schema in ("json_schema", "schema", None):
         try:
-            kwargs = dict(system_instruction=system, temperature=0, response_mime_type="application/json")
+            kwargs = dict(system_instruction=system, temperature=temperature, response_mime_type="application/json")
             if use_schema == "json_schema":
                 kwargs["response_json_schema"] = schema
             elif use_schema == "schema":
@@ -213,15 +213,15 @@ def _gemini_call(system: str, user: str, schema: dict) -> dict:
 
 # --------------------------------------------------------------------------- public
 def call_json(provider: str, system: str, user: str, schema: dict, name: str = "result",
-              max_tokens: int = 8000) -> dict:
+              max_tokens: int = 8000, temperature: float | None = 0.0) -> dict:
     c = config()
     t0 = time.time()
     if provider == "claude":
-        out = _claude_call(c["claude_model"], system, user, schema, name, max_tokens, 0.0)
+        out = _claude_call(c["claude_model"], system, user, schema, name, max_tokens, temperature)
     elif provider == "claude_fast":
-        out = _claude_call(c["claude_fast_model"], system, user, schema, name, max_tokens, 0.0)
+        out = _claude_call(c["claude_fast_model"], system, user, schema, name, max_tokens, temperature)
     elif provider == "gemini":
-        out = _gemini_call(system, user, schema)
+        out = _gemini_call(system, user, schema, temperature or 0.0)
     else:
         raise LLMError(f"Unknown provider {provider}")
     out["_latency_s"] = round(time.time() - t0, 1)

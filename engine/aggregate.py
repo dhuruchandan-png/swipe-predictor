@@ -103,7 +103,9 @@ def run(beats: list[dict], merged: dict, per_judge: dict | None = None, params: 
     judge_adj = {j: adjusted_scores(beats, js, p)[0] for j, js in (per_judge or {}).items()}
 
     def attention_series(scores: dict) -> list[float]:
-        return [_attention(scores[beats[idx[sec]]["id"]], p, sec) for sec in range(n)]
+        series = [_attention(scores[beats[idx[sec]]["id"]], p, sec) for sec in range(n)]
+        cal = p.get("calibration")           # optional L9 map a*A+b, present only when it was fitted on real data (see calibration.usable)
+        return [min(100.0, max(0.0, cal["a"] * v + cal["b"])) for v in series] if cal else series
 
     A_raw = attention_series(adj)
     H, R = hazard_survival(A_raw, F_raw, p)

@@ -225,3 +225,46 @@ def moment_types_chart(df, t, height=320):
     _layout(fig, t, height, "Moment types: number of reference videos where each peaked or dipped", barmode="group")
     fig.update_xaxes(title="videos")
     return fig
+
+
+# --------------------------------------------------------------------------- advanced layers
+def panel_vs_formula(res, t, compare=None, height=320):
+    """Two independent curves on one chart: our formula's survival and the simulated-viewer panel."""
+    agg, p = res["agg"], res.get("panel")
+    xs = agg["seconds"]
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=xs, y=[100 * r for r in agg["R"]], mode="lines", name="Formula (hazard model)",
+                             line=dict(color=t["series_after"], width=3), hovertemplate="Formula %{x}s: %{y:.0f}%<extra></extra>"))
+    if p:
+        fig.add_trace(go.Scatter(x=xs, y=[100 * v for v in p["curve"]], mode="lines", name="Viewer panel (simulated)", line_shape="hv",
+                                 line=dict(color=t["accent2"], width=3, dash="dot"), hovertemplate="Panel %{x}s: %{y:.0f}%<extra></extra>"))
+    if compare is not None and compare.get("panel"):
+        fig.add_trace(go.Scatter(x=compare["agg"]["seconds"], y=[100 * v for v in compare["panel"]["curve"]], mode="lines", name="Panel before",
+                                 line_shape="hv", line=dict(color=t["series_before"], width=2, dash="dash")))
+    _layout(fig, t, height, "% still watching: formula vs simulated viewers", showlegend=True)
+    fig.update_yaxes(range=[0, 102], ticksuffix="%")
+    fig.update_xaxes(title="seconds")
+    return fig
+
+
+def emotion_arc(arc, t, height=240):
+    fig = go.Figure(go.Scatter(x=arc["seconds"], y=arc["emotion"], mode="lines", line=dict(color=t["accent"], width=3, shape="spline"),
+                               fill="tozeroy", fillcolor=t["accent"] + "22", hovertemplate="%{x}s: Emotion %{y:.0f}<extra></extra>"))
+    _layout(fig, t, height, "Emotion arc (score per second)", showlegend=False)
+    fig.update_yaxes(range=[0, 100])
+    fig.update_xaxes(title="seconds")
+    return fig
+
+
+def question_timeline(qs, duration, t, height=None):
+    fig = go.Figure()
+    for i, q in enumerate(qs):
+        col = t["low"] if q["still_open"] else t["series_after"]
+        fig.add_trace(go.Bar(y=[f"{q['id']} {q['question'][:34]}"], x=[q["close"] - q["open"]], base=[q["open"]], orientation="h",
+                             marker=dict(color=col), showlegend=False,
+                             hovertext=f"{q['question']}<br>opens {q['open_label']} → {'still open at the end' if q['still_open'] else 'closes ' + q['close_label']}",
+                             hoverinfo="text"))
+    _layout(fig, t, height or max(160, 46 * len(qs) + 70), "Open questions (red = never answered: this drives the cliffhanger)", showlegend=False)
+    fig.update_xaxes(range=[0, duration], title="seconds")
+    fig.update_yaxes(autorange="reversed")
+    return fig

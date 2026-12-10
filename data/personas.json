@@ -1,0 +1,29 @@
+{
+  "_note": "Editable. 'weights' is how much each of the six scores matters to this viewer (rules model, used when no AI key). 'threshold' is the interest below which they get restless; 'patience_s' is how many seconds of restlessness they tolerate. Simulated viewers are AI personas, not real people.",
+  "framings": {
+    "tired": {"label": "tired after work", "threshold_shift": 6, "patience_shift": -2},
+    "fresh": {"label": "just opened the app", "threshold_shift": -4, "patience_shift": 2}
+  },
+  "personas": [
+    {"id": "commuter", "name": "Commuter", "mode": "ambient",
+     "description": "Half-watching on a bus with the sound low. Swipes fast if confused.",
+     "weights": {"hook": 0.25, "conflict": 0.15, "curiosity": 0.15, "emotion": 0.05, "pace": 0.20, "clarity": 0.20},
+     "threshold": 48, "patience_s": 3},
+    {"id": "tier2_family_fan", "name": "Tier-2 Hindi family-drama fan", "mode": "engaged",
+     "description": "Loves saas-bahu, humiliation and reveals. Patient with emotion, hates confusion.",
+     "weights": {"hook": 0.10, "conflict": 0.20, "curiosity": 0.15, "emotion": 0.30, "pace": 0.05, "clarity": 0.20},
+     "threshold": 40, "patience_s": 6},
+    {"id": "genz_romance_fan", "name": "Gen-Z Hinglish romance fan", "mode": "engaged",
+     "description": "Wants chemistry and drama fast. Bored by exposition.",
+     "weights": {"hook": 0.20, "conflict": 0.15, "curiosity": 0.10, "emotion": 0.25, "pace": 0.25, "clarity": 0.05},
+     "threshold": 50, "patience_s": 3},
+    {"id": "thriller_fan", "name": "Thriller fan", "mode": "engaged",
+     "description": "Needs a mystery or an open question. Swipes when everything is explained.",
+     "weights": {"hook": 0.15, "conflict": 0.15, "curiosity": 0.35, "emotion": 0.05, "pace": 0.15, "clarity": 0.15},
+     "threshold": 46, "patience_s": 4},
+    {"id": "family_45plus", "name": "45+ family viewer", "mode": "engaged",
+     "description": "Likes clear stories and strong emotion. Dislikes very fast cuts and explicit content.",
+     "weights": {"hook": 0.05, "conflict": 0.15, "curiosity": 0.15, "emotion": 0.30, "pace": 0.05, "clarity": 0.30},
+     "threshold": 40, "patience_s": 7}
+  ]
+}

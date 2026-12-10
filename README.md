@@ -58,3 +58,20 @@ set `keep=Y`). It never writes library rows, never reads Most Replayed, never re
 Most Replayed read by hand (no API exists; no scraping) · library lines are our own paraphrases · YouTube Data API for `videos.list` and
 `commentThreads.list` only, keeping text + date and dropping author fields at ingestion · no scores from views or likes · scripts never stored
 (in-memory hash cache) · rewrites original, no stereotypes, explicit content or glorified violence, with a second safety check.
+
+## Advanced layers (L2-L9)
+
+Optional layers on top of the base pipeline, all in `engine/` and all switchable from the sidebar "Advanced layers" panel or `engine/layer_cfg.py`. Each fails soft: if a layer errors or times out (`LAYER_TIMEOUT_SEC`), the base result still shows with a note.
+
+| Layer | Module | What it does |
+|---|---|---|
+| L2 beat checker | `beatcheck.py` | Splits beats over 15s; AI may correct speaker/type but never invent text |
+| L3 genre | `genre.py`, `data/genre_weights.json` | 20 genres, weights adjusted then renormalised to sum to 1 (assumptions, not fitted) |
+| L4 judge runs | `score.py` | 3 runs per AI judge, median score, spread feeds confidence |
+| L5 viewer panel | `panel.py`, `data/personas.json` | 5 personas x 2 framings; AI personas, not real people |
+| L6 verifier | `verifier.py` | Rule checks + critic; failed beats re-scored once, else marked low confidence |
+| L7 agreement | `agreement.py` | High/Medium/Low per beat and drop-off from formula, panel and judge spread |
+| L8 best-of-3 | `rewrite_best.py` | Three candidates, safety-checked, re-scored in context; best safe one wins |
+| L9 calibration | `calibration.py` | Off by default; applies only if fitted on 3+ real videos (`tools/fit_calibration.py`) |
+
+Tests: `tests/test_layers.py` (TC21-TC26 equivalents, offline). The original `06_Test_Cases.md` was not available, so `cases/` is the regression suite. Fast demo mode turns off the beat checker and extra runs.

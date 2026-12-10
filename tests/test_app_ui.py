@@ -72,3 +72,22 @@ def test_test_lab_runs_every_case():
     at = click(fresh(), "Run all cases")
     no_errors(at)
     assert any("checks passed" in s.value for s in at.success), [e.value for e in at.error]
+
+
+def test_advanced_layer_badges_and_deep_dive_render():
+    at = click(click(fresh(), "Weak draft"), "Predict swipes")
+    no_errors(at)
+    res = at.session_state["result"]
+    assert res["panel"]["mode"] == "rules" and res["agreement"]["available"] and res["verification"]["checked"] == len(res["beats"])
+    texts = " ".join(m.value for m in at.markdown)
+    assert "Detected:" in texts and "Verified ✓" in texts and "Model agreement" in texts
+    assert "Simulated viewers" in texts or "not real people" in texts
+
+
+def test_fast_demo_mode_runs_with_fewer_layers():
+    at = fresh()
+    next(t for t in at.toggle if "Fast demo" in t.label).set_value(True).run()
+    at = click(click(at, "Strong draft"), "Predict swipes")
+    no_errors(at)
+    cfg = at.session_state["result"]["layer_cfg"]
+    assert cfg["FAST_DEMO"] and cfg["USE_BEAT_CHECKER"] is False and cfg["JUDGE_RUNS"] == 1
