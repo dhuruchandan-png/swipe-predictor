@@ -128,3 +128,14 @@ def test_hindi_title_line_is_not_a_speaker():
     r = parse.parse_offline("शीर्षक: राहुल की सच्चाई\nसुनीता: निकल जाओ यहाँ से!\n")
     assert r["title"] == "राहुल की सच्चाई"
     assert all(b.get("speaker") != "शीर्षक" for b in r["beats"])
+
+
+def test_event_payload_has_no_script_text(monkeypatch):
+    import json
+    from engine import events, pipeline as p
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    text = open("samples/02_weak_english.txt", encoding="utf-8").read()
+    res = p.analyze(text, p.Library(), p.settings_default())
+    blob = json.dumps(events.analysis_payload(res), ensure_ascii=False)
+    assert "Good evening" not in blob and "MEERA" not in blob
+    assert events.log_event("analysis", "x", {}) is None  # no DATABASE_URL: silent no-op, no crash

@@ -14,7 +14,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from engine import aggregate, extras, library, llm, parse, pipeline, score, timing
+from engine import aggregate, events, extras, library, llm, parse, pipeline, score, timing
 from engine.aggregate import DIM_LABEL, DIMS
 from engine.timing import fmt_ts
 from ui import charts
@@ -111,7 +111,7 @@ with st.sidebar:
         f'<span class="{"done" if ok else ""}">{n}<br>{lbl}</span>' for n, lbl, ok in
         (("Lv1", "Read", lv1), ("Lv2", "Predict", lv2), ("Lv3", "Fix", lv3))) + "</div>", unsafe_allow_html=True)
     st.markdown("---")
-    st.caption("🔒 Scripts stay in this session's memory (SHA-256 cache). Nothing is stored server-side. "
+    st.caption("🔒 Scripts stay in this session's memory (SHA-256 cache). Script and rewrite text are never stored. Only anonymous signals (scores, fired patterns, accept/reject and override choices) are logged to improve the model. "
                "Library data: hand-noted Most Replayed + official YouTube Data API comments (no names kept).")
 
 t = THEMES[ss["theme"]]
@@ -153,6 +153,7 @@ def run_analysis(script: str):
             def prog(step, msg):
                 status.write(f"**{labels.get(step, step)}** — {msg}")
             res = pipeline.analyze(script, lib, settings, progress=prog)
+            events.log_event("analysis", res["meta"]["hash"], events.analysis_payload(res))
             status.update(label=f"Done in {res['elapsed_s']}s · run {res['meta']['hash']}", state="complete", expanded=False)
         ss["cache"][key] = res
     if settings["params"] != aggregate.DEFAULT_PARAMS:
@@ -392,6 +393,10 @@ with tabs[2]:
                 with st.spinner("Re-timing and re-scoring the patched script…"):
                     after = pipeline.apply_fixes(base, accepted, lib, settings)
                 ss.update(before=base, result=after, level3=True)
+                events.log_event("fixes_applied", base["meta"].get("hash"), {
+                    "accepted": [{"technique": f["technique"], "target": f["target_id"]} for f in accepted],
+                    "offered": len(ss["fixes"]), "retention_before": base["agg"]["headline"]["retention"],
+                    "retention_after": after["agg"]["headline"]["retention"]})
                 if after["agg"]["headline"]["retention"] > base["agg"]["headline"]["retention"]:
                     st.balloons()
                 st.rerun()
@@ -550,6 +555,8 @@ with tabs[6]:
                     if int(r[DIM_LABEL[d]]) != int(res["scores"]["merged"][bid][d]):
                         ov.setdefault(bid, {})[d] = int(r[DIM_LABEL[d]])
             if ov:
+                events.log_event("override", res["meta"].get("hash"), {"overrides": {
+                    str(b): {d: {"from": res["scores"]["merged"][b][d], "to": v} for d, v in dd.items()} for b, dd in ov.items()}})
                 ss["result"] = pipeline.apply_overrides(res, lib, ov)
                 ss["overrides"] = ov
                 st.toast(f"Applied overrides on {len(ov)} beat(s)", icon="✍️")
@@ -777,7 +784,7 @@ digraph G {{ rankdir=LR; bgcolor="transparent"; node [shape=box style="rounded,f
 - Constants (h₀ = 0.012/s, weights, 12s fatigue, ×3 opening) are **priors**, tuned only against the backtest.
 - Most Replayed is read **by hand**: there's no API for it and scraping breaks the rules. No third-party transcripts; every library line is our own paraphrase.
 - YouTube Data API is used for two things only: `videos.list` (is it long-form and official?) and `commentThreads.list` (timestamped comments, text and date only; author fields dropped). No scores from views or likes.
-- Scripts are never stored server-side (in-memory hash cache). Rewrites are original, ban stereotypes, explicit content and glorified violence, and pass a second safety check.
+- Script, beat and rewrite text are never stored (in-memory hash cache only). Anonymous signals (hash, scores, fired patterns, accepted fixes, overrides) are logged to a database to improve the scorer. Rewrites are original, ban stereotypes, explicit content and glorified violence, and pass a second safety check.
 - Changes vs the original plan: (1) drop-offs exclude 0–3s, because the ×3 opening hazard would always flag it, and also catch absolute attention < 40, so a uniformly weak script still shows its worst windows; (2) judges score Curiosity for the beat itself and code adds the open-question bonus, so it isn't counted twice; (3) pattern caps/floors are enforced in code after every judge.
 """)
     st.markdown(f"<div class='sp-disclaimer'>⚠️ <b>{DISCLAIMER}</b></div>", unsafe_allow_html=True)
